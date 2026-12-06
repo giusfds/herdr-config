@@ -366,16 +366,6 @@
                               "bare": true
                             }
                           }
-                        },
-                        {
-                          "id": "changes",
-                          "type": "block",
-                          "content": {
-                            "mod": "changes",
-                            "props": {
-                              "bare": true
-                            }
-                          }
                         }
                       ],
                       "active": "files"
