@@ -64,6 +64,7 @@ export default class Tabs extends View {
       });
       poll(cx);
       cx.timer.every(10000, poll);
+      this.caffeinate(cx, "status");
     }
     this.pressed = null;
     this.scroll = ScrollHandle.new();
@@ -161,6 +162,29 @@ export default class Tabs extends View {
     if (now !== null || typeof stored !== "string" || enabled.includes(stored)) {
       this.savePanel(space.id, now);
     }
+  }
+
+  // Coffee button: keeps the Mac awake (caffeinate) while on.
+  caffeinate(cx, action) {
+    cx.spawn(async cx => {
+      try {
+        const r = await exec("sh", [`${appHome()}/mods/my-tabs/caffeinate.sh`, action]);
+        this.awake = r.stdout.trim() === "on";
+        cx.notify();
+      } catch {}
+    });
+  }
+
+  coffeeButton(t) {
+    const on = Boolean(this.awake);
+    return h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().mr(6)
+      .child(div().id("caffeinate").size(28).flex().items_center().justify_center().rounded(7)
+        .when(on, el => el.bg(t.selected)).text_color(on ? "#e0a458" : t.muted)
+        .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
+        .tooltip(on ? "Mac acordado · clique para liberar" : "Manter o Mac acordado")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => this.caffeinate(cx, "toggle"))
+        .child(svg(`mods/my-tabs/${on ? "coffee-full" : "coffee"}.svg`).size(15)));
   }
 
   // Token usage, like Codenotch: the focused Claude session's context and the plan's 5h / weekly limits.
@@ -308,6 +332,7 @@ export default class Tabs extends View {
       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
         .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
       .child(div().flex_1())
+      .child(this.coffeeButton(t))
       .child(this.usageChip(t))
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
