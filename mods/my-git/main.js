@@ -157,8 +157,20 @@ export default class Git extends View {
   }
 
   git(s, args, timeout) { return exec("git", args, { cwd: s.root, on: s.on, timeout }); }
-  apply(s, patch, reverse) {
-    return exec("sh", ["-c", `printf '%s' "$1" | git apply --cached --whitespace=nowarn ${reverse ? "-R " : ""}-`, "sh", patch], { cwd: s.root, on: s.on });
+  // index: stage (or with reverse, unstage); worktree + reverse: discard the change from the file itself.
+  apply(s, patch, reverse, worktree = false) {
+    return exec("sh", ["-c", `printf '%s' "$1" | git apply ${worktree ? "" : "--cached "}--whitespace=nowarn ${reverse ? "-R " : ""}-`, "sh", patch], { cwd: s.root, on: s.on });
+  }
+
+  // First click arms the button for 4 s; only a second click discards.
+  discard(cx, key, work) {
+    if (this.arming !== key) {
+      this.arming = key;
+      cx.timer.after(4000, cx => { if (this.arming === key) { this.arming = null; cx.notify(); } });
+      return cx.notify();
+    }
+    this.arming = null;
+    this.act(cx, "Descartar", work);
   }
 
   approveFile(cx, path) { this.act(cx, "Aprovar", s => this.git(s, ["add", "--", path])); }
@@ -218,10 +230,11 @@ export default class Git extends View {
 
   // ---- dialog ----
 
-  button(t, id, label, action, { primary = false, enabled = true, tip } = {}) {
+  button(t, id, label, action, { primary = false, danger = false, enabled = true, tip } = {}) {
     return div().id(id).h(28).px(11).flex().flex_none().items_center().rounded(7).text_size(12).font_family(settings().ui_font ?? "Geist")
       .when(primary, el => el.bg(enabled ? t.solid : t.raised).text_color(enabled ? t.solid_foreground : t.dim))
-      .when(!primary, el => el.border_1().border_color(t.border).text_color(enabled ? t.foreground : t.dim))
+      .when(danger, el => el.bg(t.ansi1).text_color("#ffffff"))
+      .when(!primary && !danger, el => el.border_1().border_color(t.border).text_color(enabled ? t.foreground : t.dim))
       .when(enabled, el => el.cursor_pointer().hover(s => s.opacity(0.85)).on_click((_e, cx) => { cx.stop_propagation(); action(cx); }))
       .when(Boolean(tip), el => el.tooltip(tip)).child(label);
   }
@@ -250,11 +263,18 @@ export default class Git extends View {
   }
 
   row({ kind, number, text }, t, dim) {
+    // As in VS Code: removed lines red, added lines green.
     return h_flex().w_full().h(19).flex_none().gap(10).opacity(dim ? 0.45 : 1)
-      .when(kind === "+", e => e.bg(t.ansi2 + "1c")).when(kind === "-", e => e.bg(t.ansi1 + "1c"))
+      .when(kind === "+", e => e.bg(t.ansi2 + "33").text_color(t.ansi2)).when(kind === "-", e => e.bg(t.ansi1 + "33").text_color(t.ansi1))
       .child(div().w(36).flex_none().text_right().text_color(t.dim).child(number === undefined ? "" : String(number)))
       .child(div().w(10).flex_none().text_color(kind === "+" ? t.ansi2 : kind === "-" ? t.ansi1 : t.dim).child(kind === "+" || kind === "-" ? kind : ""))
       .child(div().flex_1().min_w(0).truncate().child(text));
+  }
+
+  discardButton(t, i, what, work) {
+    const key = `${this.sel.path}#${i}`, armed = this.arming === key;
+    return this.button(t, `discard-${i}`, armed ? `Confirmar: descartar ${what}` : "Descartar", cx => this.discard(cx, key, work),
+      { danger: armed, tip: what === "arquivo" ? "Apaga este arquivo novo (não dá para desfazer)" : "Desfaz esta mudança no arquivo (não dá para desfazer)" });
   }
 
   hunk(t, h, i, staged) {
@@ -263,8 +283,10 @@ export default class Git extends View {
     const actions = staged
       ? [this.button(t, `undo-${i}`, "Desfazer", cx => this.act(cx, "Desfazer", s => this.apply(s, h.patch, true)), { tip: "Tirar este trecho dos aprovados" })]
       : h.patch === null
-        ? [this.button(t, `ok-${i}`, "Aprovar arquivo", cx => this.approveFile(cx, this.sel.path), { primary: true })]
-        : [this.button(t, `skip-${i}`, skipped ? "Mostrar" : "Pular", cx => { skipped ? this.skipped.delete(key) : this.skipped.add(key); cx.notify(); }, { tip: "Deixar este trecho fora do commit" }),
+        ? [this.discardButton(t, i, "arquivo", s => this.git(s, ["clean", "-f", "-q", "--", this.sel.path])),
+           this.button(t, `ok-${i}`, "Aprovar arquivo", cx => this.approveFile(cx, this.sel.path), { primary: true })]
+        : [this.discardButton(t, i, "trecho", s => this.apply(s, h.patch, true, true)),
+           this.button(t, `skip-${i}`, skipped ? "Mostrar" : "Pular", cx => { skipped ? this.skipped.delete(key) : this.skipped.add(key); cx.notify(); }, { tip: "Deixar este trecho fora do commit" }),
            this.button(t, `ok-${i}`, "Aprovar", cx => this.act(cx, "Aprovar", s => this.apply(s, h.patch, false)), { primary: true, tip: "Mandar este trecho para o commit (git add)" })];
     return v_flex().flex_none().rounded(8).border_1().border_color(t.border).overflow_hidden().mb(10)
       .child(h_flex().h(36).px(10).gap(8).items_center().bg(t.raised)
