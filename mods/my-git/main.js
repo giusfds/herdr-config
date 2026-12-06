@@ -191,6 +191,32 @@ export default class Git extends View {
     });
   }
 
+  // ✨: Claude Code (headless, no tools, Haiku) writes the message from the approved diff,
+  // in the style and language of this repo's recent commits. It only fills the field.
+  suggest(cx) {
+    const s = this.status;
+    if (!s || this.suggesting || !s.files.some(approved)) return;
+    this.suggesting = true; this.note = null;
+    const prompt = "Escreva a mensagem de commit para o diff aprovado abaixo. Siga o estilo e a língua dos commits recentes "
+      + "(formato, prefixos como feat:/fix:, escopo, idioma). Sem commits recentes: português, no imperativo. "
+      + "Responda só com UMA linha de até 72 caracteres, sem aspas, sem markdown, sem explicação.";
+    const script = 'CLAUDE=$(command -v claude || echo "$HOME/.local/bin/claude"); '
+      + '{ echo "Commits recentes:"; git log --format=%s -10 2>/dev/null; echo; echo "Diff aprovado:"; '
+      + 'git diff --cached --no-color --no-ext-diff --stat; git diff --cached --no-color --no-ext-diff | head -c 60000; } '
+      + '| "$CLAUDE" -p --model haiku --tools "" --no-session-persistence "$1"';
+    cx.spawn(async cx => {
+      try {
+        const r = await exec("sh", ["-c", script, "sh", prompt], { cwd: s.root, on: s.on, timeout: 90000 });
+        const line = r.stdout.trim().split("\n").find(l => l.trim())?.trim().replace(/^["'`]+|["'`]+$/g, "");
+        if (r.code !== 0 || !line) this.note = `IA: ${(r.stderr || r.stdout || "sem resposta").trim().slice(0, 300)}`;
+        else { this.message = line; this.input.set_value(line); }
+      } catch (e) { this.note = `IA: ${e}`; }
+      this.suggesting = false;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
   push(s) {
     const args = s.upstream ? ["push"] : ["push", "-u", "origin", "HEAD"];
     return exec("env", [...NETWORK, "git", ...args], { cwd: s.root, on: s.on, timeout: 120000 });
@@ -337,6 +363,8 @@ export default class Git extends View {
       .child(h_flex().flex_none().p(12).gap(8).border_t(1).border_color(t.border)
         .child(div().id("commit-message").flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(8).border_1().border_color(t.border).cursor_text()
           .child(Input.new(this.input).h_full().text_size(12.5).text_color(t.foreground)))
+        .child(this.button(t, "suggest", this.suggesting ? "Gerando…" : "\u2728 IA", cx => this.suggest(cx),
+          { enabled: done.length > 0 && !this.suggesting, tip: "A IA escreve a mensagem a partir do que foi aprovado" }))
         .child(this.button(t, "commit", done.length ? `Commit (${done.length})` : "Commit", cx => this.commit(cx, false), { primary: true, enabled: canCommit, tip: "Commit só do que foi aprovado" }))
         .child(this.button(t, "commit-push", "Commit e Push", cx => this.commit(cx, true), { enabled: canCommit })));
   }
