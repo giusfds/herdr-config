@@ -597,10 +597,14 @@ export class SpaceList {
   }
 
   // Working: the working agent's own icon (Claude, Codex...), the spinner only when it has none.
+  // Next to it, how many agents are working in this space.
   workingIcon(w, t) {
-    const program = agents().find(a => a.space === w.id && a.status === "working")?.program;
-    if (!program?.icon) return svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900);
-    return program.tint ? svg(program.icon).size(14).flex_none().text_color(t.foreground) : image(program.icon).size(14).flex_none();
+    const working = agents().filter(a => a.space === w.id && a.status === "working");
+    const program = working[0]?.program;
+    const icon = !program?.icon ? svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)
+      : program.tint ? svg(program.icon).size(14).flex_none().text_color(t.foreground) : image(program.icon).size(14).flex_none();
+    return h_flex().gap(4).flex_none().items_center().tooltip(`${working.length} ${working.length === 1 ? "agente rodando" : "agentes rodando"}`)
+      .child(icon).child(div().text_size(11.5).font_medium().text_color(t.muted).child(String(working.length)));
   }
 
   // A softer two-line row: tinted initial, name, and branch or folder underneath.
