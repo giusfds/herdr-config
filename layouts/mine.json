@@ -267,6 +267,19 @@
           }
         },
         {
+          "id": "sidebar-git",
+          "type": "block",
+          "content": {
+            "mod": "my-git",
+            "props": {
+              "summary": true
+            }
+          },
+          "size": {
+            "px": 52
+          }
+        },
+        {
           "id": "sidebar-footer",
           "type": "block",
           "content": {
