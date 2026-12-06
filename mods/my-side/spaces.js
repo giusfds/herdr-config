@@ -56,7 +56,7 @@ const repoName = (common) => {
 };
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
-const FALLBACK = 60000;
+const FALLBACK = 20000; // also how stale the ±changed count can get: file edits do not touch .git
 // Places looked at together (two git runs each). All at once, a few hundred spaces
 // run out of the app's open files (256 when started from the Dock on macOS) or
 // past a machine core's 16 running execs, and those spaces wait for FALLBACK.
@@ -326,9 +326,12 @@ export class SpaceList {
         exec("git", ["symbolic-ref", "-q", "HEAD"], { cwd, on }),
         exec("git", ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on }),
       );
+      // --no-optional-locks: status must not rewrite the index, or the repo watch would fire again.
+      const status = await exec("git", ["--no-optional-locks", "status", "--porcelain"], { cwd, on });
+      const dirty = status.code === 0 ? status.stdout.split("\n").filter(Boolean).length : 0;
       const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
-      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git` };
+      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git`, dirty };
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
     } catch {
@@ -601,7 +604,7 @@ export class SpaceList {
     const hex = /^#[0-9a-f]{6}$/i.test(fill);
     const home = (w.folder || "").replace(/^\/Users\/[^/]+/, "~");
     const branch = g ? (g.branch ?? "detached") : null;
-    const sub = branch ? [branch, g.ahead > 0 ? `\u2191${g.ahead}` : "", g.behind > 0 ? `\u2193${g.behind}` : "", g.dirty ? "\u2022" : ""].filter(Boolean).join(" ") : home || "~";
+    const sub = branch ? [branch, g.ahead > 0 ? `\u2191${g.ahead}` : "", g.behind > 0 ? `\u2193${g.behind}` : "", g.dirty > 0 ? `\u00b1${g.dirty}` : ""].filter(Boolean).join(" ") : home || "~";
     const tabs = (w.tabs ?? []).length;
     const status = w.status;
     return h_flex().size_full().pl(6).pr(10).gap(10).items_center()

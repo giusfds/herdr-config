@@ -23,5 +23,8 @@
       "helpers": "folded"
     }
   },
-  "font": "FiraCode Nerd Font"
+  "font": "FiraCode Nerd Font",
+  "colors": {
+    "accent": "#3794ff"
+  }
 }

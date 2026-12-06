@@ -6,9 +6,7 @@ set -e
 cd "$(dirname "$0")"
 
 # Codenotch-like alerts, from macOS system sounds (not redistributed here).
-mkdir -p sounds
-afconvert -f WAVE -d LEI16 /System/Library/Sounds/Glass.aiff sounds/done.wav
-afconvert -f WAVE -d LEI16 /System/Library/Sounds/Funk.aiff sounds/blocked.wav
+python3 claude/make-sounds.py sounds  # done: Glass, soft; blocked: Funk twice
 
 # Claude Code hook that lists in-process subagents in the sidebar.
 mkdir -p ~/.claude/hooks

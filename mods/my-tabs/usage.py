@@ -48,5 +48,13 @@ if path and os.path.exists(path):
         # ponytail: window guessed (200k unless already past it); read the real one if Claude starts logging it.
         window = 1_000_000 if ctx > 200_000 or "[1m]" in (model or "") else 200_000
         out["session"] = {"context": ctx, "window": window, "input": total_in, "output": total_out, "model": model}
+        # Claude's own % (written by claude/statusline.py) beats the window guess above.
+        try:
+            st = json.load(open(f"{home}/.local/state/herdr-ctx/{term}.json"))
+            if st.get("used") and st.get("session") == os.path.basename(path)[:-6]:
+                w = st.get("window") or round(ctx / st["used"])
+                out["session"].update(window=w, context=round(st["used"] * w))
+        except Exception:
+            pass
 
 print(json.dumps(out))

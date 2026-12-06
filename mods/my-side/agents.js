@@ -1,6 +1,6 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { openOverlay, agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions, home, readTextFile, watchFolder } from "herdr";
+import { openOverlay, agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions, home, readTextFile, watchFolder, exec, appHome, nextCommand } from "herdr";
 
 // Claude Code's in-process subagents (Agent tool), written by ~/.claude/hooks/herdr-subagents.py per terminal.
 const SUBS = `${home()}/.local/state/herdr-subagents`;
@@ -60,6 +60,22 @@ function appIcon(program, size, t) {
     : image(program.icon).size(size).flex_none();
 }
 
+// Context used, as in the tab bar's chips: dim until it gets full.
+function ctxChip(t, x) {
+  if (x == null) return null;
+  return div().flex_none().text_size(11).text_color(x >= 0.9 ? t.blocked : x >= 0.7 ? t.done : t.dim)
+    .tooltip("Contexto usado").child(`${Math.round(x * 100)}%`);
+}
+
+// Cmd+J: the agent that needs you (newest first), else one that finished; never the one in front of you.
+function jumpToAttention() {
+  const list = agents().filter(a => !a.focused);
+  for (const status of ["blocked", "done"]) {
+    const a = list.filter(a => a.status === status).sort((x, y) => (y.since ?? 0) - (x.since ?? 0))[0];
+    if (a) return run("pane.focus", { pane: a.pane });
+  }
+}
+
 function mark(t, status, compact = false) {
   if (status === "blocked") return h_flex().h(18).px(compact ? 4 : 6).flex_none().items_center().justify_center().rounded(5)
     .bg(t.blocked + "26").text_color(t.blocked).text_size(10.5).font_semibold().child(compact ? "!" : "Needs you");
@@ -100,6 +116,16 @@ export class AgentList {
         await Promise.race([watchFolder(SUBS), new Promise(r => cx.timer.after(15000, () => r()))]);
       }
     });
+    this.ctx = {};
+    if (persist) cx.spawn(async cx => {
+      for (;;) {
+        try { this.ctx = JSON.parse((await exec("python3", [`${appHome()}/mods/my-side/ctx.py`], { timeout: 10000 })).stdout || "{}"); }
+        catch {}
+        cx.notify();
+        await new Promise(r => cx.timer.after(10000, () => r()));
+      }
+    });
+    if (persist) cx.spawn(async () => { for (;;) if (await nextCommand() === "attention") jumpToAttention(); });
     if (persist) cx.timer.every(30000, cx => { if (window()?.visible && agents().length) cx.notify(); });
   }
 
@@ -253,6 +279,7 @@ export class AgentList {
             this.togglePin(a, cx);
           })
           .child(svg(`mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`).size(13))))
+      .when(this.ctx[a.address] != null, el => el.child(ctxChip(t, this.ctx[a.address])))
       .when(this.hovered !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
       .child(mark(t, a.status, byPriority && !a.pinned));
   }
@@ -267,7 +294,9 @@ export class AgentList {
         .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().min_w(0).truncate().text_color(k.address === shown ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
-      .child(mark(t, status, byPriority));
+      .when(this.ctx[k.address] != null, el => el.child(div().ml(6).child(ctxChip(t, this.ctx[k.address]))))
+      .when(Boolean(k.virtual?.since), el => el.child(div().ml(6).flex_none().text_size(11).text_color(t.dim).child(age(Date.now() - k.virtual.since))))
+      .child(div().ml(6).child(mark(t, status, byPriority)));
   }
 
   rows(t, rail) {
@@ -300,7 +329,7 @@ export class AgentList {
     const helpers = new Map(list.map(a => {
       const kids = tree(a.address);
       const subs = (this.subs[a.address] ?? []).map(v => ({
-        terminal: { address: `${a.address}~${v.id}`, name: v.type, program: a.program, virtual: { session: v.session, agent: v.id, title: v.type } },
+        terminal: { address: `${a.address}~${v.id}`, name: v.type, program: a.program, virtual: { session: v.session, agent: v.id, title: v.type, since: v.since } },
         status: "working", lines: ["├"],
       }));
       const all = [...kids, ...subs];

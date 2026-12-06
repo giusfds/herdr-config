@@ -37,6 +37,12 @@ function mix(background, foreground, weight) {
   }).join("");
 }
 
+// "3m", "1h" since a time in ms.
+function since(ms) {
+  const m = Math.floor((Date.now() - ms) / 60000);
+  return m < 1 ? "<1m" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`;
+}
+
 function shownPanel(panel, body) {
   return panel && !panel.hidden ? body?.active ?? null : null;
 }
@@ -179,7 +185,7 @@ export default class Tabs extends View {
     const on = Boolean(this.awake);
     return h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().mr(6)
       .child(div().id("caffeinate").size(28).flex().items_center().justify_center().rounded(7)
-        .when(on, el => el.bg(t.selected)).text_color(on ? "#e0a458" : t.muted)
+        .when(on, el => el.bg(t.selected)).text_color(on ? t.accent : t.muted)
         .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
         .tooltip(on ? "Mac acordado · clique para liberar" : "Manter o Mac acordado")
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -283,9 +289,11 @@ export default class Tabs extends View {
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
-        .child(div().min_w(0).max_w(170).truncate().child(name))
+        .when(!c.active, el => el.tooltip(name))
+        .child(div().min_w(0).max_w(c.active ? 170 : 96).truncate().child(name))
         .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.accent)))
         .when(!squeeze && c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+        .when(!squeeze && c.status === "working" && c.working_since != null, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(since(c.working_since))))
         .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(s => s.text_color(ink))
           .accessibility_label("Close tab").tooltip("Close tab")
@@ -295,6 +303,7 @@ export default class Tabs extends View {
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
         .child(tab)
+        .when(c.active, el => el.child(div().absolute().top(0).left(c.active && !compact ? 18 : 9).right(c.active && !compact ? 18 : 9).h(2).rounded_b(2).bg(t.accent)))
         .when(c.active && !compact, el => el.child(foot("left").left(0)))
         .when(c.active && !compact, el => el.child(foot("right").right(0)));
     };
