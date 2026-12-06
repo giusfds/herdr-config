@@ -58,7 +58,8 @@
     "ctrl-7": "space.select:7",
     "ctrl-8": "space.select:8",
     "ctrl-9": "space.select:9",
-    "cmd-j": "my-side.attention"
+    "cmd-j": "my-side.attention",
+    "cmd-alt-t": "space.new"
   },
   "terminal": {
     "cmd-f": "terminal.search",
