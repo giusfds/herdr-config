@@ -13,6 +13,7 @@ afconvert -f WAVE -d LEI16 /System/Library/Sounds/Funk.aiff sounds/blocked.wav
 # Claude Code hook that lists in-process subagents in the sidebar.
 mkdir -p ~/.claude/hooks
 ln -sf "$PWD/claude/herdr-subagents.py" ~/.claude/hooks/herdr-subagents.py
+ln -sf "$PWD/claude/statusline.py" ~/.claude/statusline.py
 python3 - <<'EOF'
 import json, os
 p = os.path.expanduser("~/.claude/settings.json")
@@ -23,6 +24,8 @@ for ev in ["SubagentStart", "SubagentStop", "SessionStart"]:
     lst = h.setdefault(ev, [])
     if not any("herdr-subagents" in x.get("command", "") for g in lst for x in g.get("hooks", [])):
         lst.append({"hooks": [cmd]})
+# Status line: model, folder (branch), Contexto / 5h / Semana %.
+d.setdefault("statusLine", {"type": "command", "command": "python3 ~/.claude/statusline.py", "refreshInterval": 10})
 json.dump(d, open(p, "w"), indent=2)
 EOF
 
