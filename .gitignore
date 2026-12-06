@@ -1,0 +1,22 @@
+# Allowlist: only personal customization is versioned. Everything Herdr writes itself stays out.
+/*
+!/.gitignore
+!/README.md
+!/install.sh
+!/settings.json
+!/keys.json
+!/claude/
+!/layouts/
+/layouts/*
+!/layouts/mine.json
+!/mods/
+/mods/*
+!/mods/my-side/
+!/mods/my-tabs/
+!/mods/my-files/
+!/mods/subagent-view/
+# Rewritten by Herdr on every start
+gpui-kit.d.ts
+jsconfig.json
+__pycache__/
+.DS_Store

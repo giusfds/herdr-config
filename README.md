@@ -1,0 +1,29 @@
+# herdr-config
+
+My Herdr app setup (`~/.config/herdr-app`).
+
+- **Spaces sidebar** (`mods/my-side`): two-line space cards; clicking a space goes to its terminal, not its agent.
+- **Claude subagents** in the Agents list as a fold under their orchestrator; click one to read its conversation live (`mods/subagent-view`, hook in `claude/`).
+- **Token usage** in the tab bar (`mods/my-tabs`): focused session's context plus the plan's 5h/weekly limits (read from Codenotch).
+- **Material Icon Theme** icons in the Files panel (`mods/my-files`).
+- Codenotch-like alert sounds (Glass when done, Funk when blocked).
+
+## Install on another Mac
+
+With Herdr installed and opened once:
+
+```sh
+cd ~/.config/herdr-app
+git init -b main
+git remote add origin https://github.com/giusfds/herdr-config.git
+git fetch origin
+git checkout -f -B main origin/main
+sh install.sh
+```
+
+Update later with `git pull` in `~/.config/herdr-app`.
+
+## Credits
+
+- Material icons: [PKief/vscode-material-icon-theme](https://github.com/material-extensions/vscode-material-icon-theme), MIT (`mods/my-files/material/LICENSE.txt`).
+- `my-side`, `my-tabs` and `my-files` started as clones of Herdr's shipped `sheet-side`, `sheet-tabs` and `files` mods.
