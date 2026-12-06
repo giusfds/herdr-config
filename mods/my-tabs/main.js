@@ -171,8 +171,8 @@ export default class Tabs extends View {
     const pct = x => Math.round(x * 100);
     const tone = x => x >= 0.9 ? t.blocked : x >= 0.7 ? (t.done ?? t.accent) : t.muted;
     const left = ms => { const m = Math.max(0, Math.round((ms - Date.now()) / 60000)); return m >= 1440 ? `${Math.floor(m / 1440)}d` : m >= 60 ? `${Math.floor(m / 60)}h${m % 60}m` : `${m}m`; };
-    const bar = x => div().w(28).h(4).rounded(2).bg(t.hover).child(div().h_full().rounded(2).w(Math.max(2, 28 * Math.min(1, x))).bg(tone(x)));
-    const part = (label, x, text) => h_flex().gap(5).items_center().child(div().text_color(t.dim).child(label)).child(bar(x)).child(div().text_color(tone(x)).child(text));
+    const part = (label, x) => h_flex().h(24).px(9).gap(6).items_center().rounded(6).border_1().border_color(t.border).bg(t.chrome)
+      .child(div().text_color(t.dim).child(label)).child(div().font_medium().text_color(tone(x)).child(`${pct(x)}%`));
     const ctx = session && session.context / session.window;
     const tip = [
       session && `Contexto: ${k(session.context)} / ${k(session.window)} · sessão: ${k(session.input)} in · ${k(session.output)} out${session.model ? " · " + session.model : ""}`,
@@ -180,10 +180,10 @@ export default class Tabs extends View {
       plan?.weekly_all && `Semanal: ${pct(plan.weekly_all.used)}% · reinicia em ${left(plan.weekly_all.resets)}`,
     ].filter(Boolean).join("\n");
     return h_flex().id("usage-chip").h(TAB_HEIGHT).self_end().flex_none().items_center().mr(8)
-      .child(h_flex().h(28).px(10).gap(12).items_center().rounded(7).text_size(11.5).hover(s => s.bg(t.hover)).tooltip(tip)
-        .when(Boolean(session), el => el.child(part("ctx", ctx, `${k(session.context)}`)))
-        .when(Boolean(plan?.session), el => el.child(part("5h", plan.session.used, `${pct(plan.session.used)}%`)))
-        .when(Boolean(plan?.weekly_all), el => el.child(part("sem", plan.weekly_all.used, `${pct(plan.weekly_all.used)}%`))));
+      .child(h_flex().id("usage-boxes").gap(6).items_center().text_size(11.5).tooltip(tip)
+        .when(Boolean(session), el => el.child(part("Contexto", ctx)))
+        .when(Boolean(plan?.session), el => el.child(part("5h", plan.session.used)))
+        .when(Boolean(plan?.weekly_all), el => el.child(part("Semana", plan.weekly_all.used))));
   }
 
   render(cx) {
