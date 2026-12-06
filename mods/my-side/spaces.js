@@ -3,9 +3,9 @@
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
+import { agents, spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
 
 // Clicking a space goes to its plain terminal (not its agent); none yet → a new terminal tab in its folder.
 function openTerminal(id) {
@@ -596,6 +596,13 @@ export class SpaceList {
       ));
   }
 
+  // Working: the working agent's own icon (Claude, Codex...), the spinner only when it has none.
+  workingIcon(w, t) {
+    const program = agents().find(a => a.space === w.id && a.status === "working")?.program;
+    if (!program?.icon) return svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900);
+    return program.tint ? svg(program.icon).size(14).flex_none().text_color(t.foreground) : image(program.icon).size(14).flex_none();
+  }
+
   // A softer two-line row: tinted initial, name, and branch or folder underneath.
   card(w, g, t, fill, on) {
     const emoji = EMOJI.exec(w.name)?.[0];
@@ -617,7 +624,7 @@ export class SpaceList {
         .child(h_flex().gap(4).items_center().min_w(0).text_size(11).text_color(t.dim)
           .when(Boolean(branch), el => el.child(svg("mods/workspace-chrome/branch.svg").size(10).flex_none()))
           .child(div().min_w(0).truncate().child(sub))))
-      .when(status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(t.working).spin(900)))
+      .when(status === "working", el => el.child(this.workingIcon(w, t)))
       .when(status === "blocked" || status === "done", el => el.child(div().size(7).rounded_full().flex_none().bg(t[status])))
       .when(tabs > 1, el => el.child(div().flex_none().px(5).rounded(5).bg(t.hover).text_size(10.5).text_color(t.dim).child(String(tabs))));
   }
