@@ -616,7 +616,6 @@ export class SpaceList {
     const home = (w.folder || "").replace(/^\/Users\/[^/]+/, "~");
     const branch = g ? (g.branch ?? "detached") : null;
     const sub = branch ? [branch, g.ahead > 0 ? `\u2191${g.ahead}` : "", g.behind > 0 ? `\u2193${g.behind}` : "", g.dirty > 0 ? `\u00b1${g.dirty}` : ""].filter(Boolean).join(" ") : home || "~";
-    const tabs = (w.tabs ?? []).length;
     const status = w.status;
     return h_flex().size_full().pl(6).pr(10).gap(10).items_center()
       .child(div().w(3).h(on ? 22 : 0).rounded(2).flex_none().bg(fill))
@@ -629,8 +628,7 @@ export class SpaceList {
           .when(Boolean(branch), el => el.child(svg("mods/workspace-chrome/branch.svg").size(10).flex_none()))
           .child(div().min_w(0).truncate().child(sub))))
       .when(status === "working", el => el.child(this.workingIcon(w, t)))
-      .when(status === "blocked" || status === "done", el => el.child(div().size(7).rounded_full().flex_none().bg(t[status])))
-      .when(tabs > 1, el => el.child(div().flex_none().px(5).rounded(5).bg(t.hover).text_size(10.5).text_color(t.dim).child(String(tabs))));
+      .when(status === "blocked" || status === "done", el => el.child(div().size(7).rounded_full().flex_none().bg(t[status])));
   }
 
   compact({ w }, t, fill) {
