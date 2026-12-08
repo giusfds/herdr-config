@@ -1,5 +1,5 @@
 {
   "place": "none",
   "overlay": { "width": 1100, "height": 720 },
-  "palette": [{ "title": "Git: mudanças", "command": "mod.open", "args": { "name": "my-git" }, "words": "changes diff commit push pull add" }]
+  "palette": [{ "title": "Git: mudanças", "command": "mod.open", "args": { "name": "my-git" }, "words": "changes diff commit push pull add branch switch checkout trocar" }]
 }

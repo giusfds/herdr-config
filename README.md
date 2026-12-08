@@ -8,7 +8,7 @@ My Herdr app setup (`~/.config/herdr-app`).
 - **Cmd+J** jumps to the agent that needs you (newest first), else one that finished.
 - **Context per agent** in the Agents list, subagents too (`mods/my-side/ctx.py`, fed by the status line).
 - **Spaces** show changed files (`±3`); tabs show how long their agent has been working; inactive tabs are shorter.
-- **Git** (`mods/my-git`): a strip above the sidebar footer shows the focused folder's branch, changed files and ↑push / ↓pull. Click it for the review dialog: each hunk has Aprovar / Pular (like `git add -p`), approved ones Desfazer; commit only what was approved (✨ IA: `claude -p --model haiku` writes the message from the approved diff, in the repo's commit style), pull and push.
+- **Git** (`mods/my-git`): a strip above the sidebar footer shows the focused folder's branch, changed files and ↑push / ↓pull. Click it for the review dialog: each hunk has Aprovar / Pular (like `git add -p`), approved ones Desfazer; commit only what was approved (Material file icons, like Files; ✨ IA: `claude -p --model haiku` writes the message from the approved diff, in the repo's commit style), pull and push.
 - **Sounds**: done is a soft Glass, needs-you is Funk twice (`claude/make-sounds.py`). Accent: VS Code blue in `settings.json`.
 - **Token usage** in the tab bar (`mods/my-tabs`): focused session's context plus the plan's 5h/weekly limits (read from Codenotch).
 - **Material Icon Theme** icons in the Files panel (`mods/my-files`).

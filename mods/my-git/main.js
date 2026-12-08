@@ -1,9 +1,9 @@
 // Git for the focused folder. props.summary: the sidebar strip (branch, changed files, push/pull).
 // Otherwise the dialog it opens: review each hunk like `git add -p` (Aprovar / Pular / Desfazer),
 // see every file's diff, commit only what was approved, pull and push.
-import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, theme, settings, window, props, openOverlay, checking } from "herdr";
+import { View, div, svg, image } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, Scrollbar, Popover } from "gpui-base";
+import { spaces, panes, focused, exec, readTextFile, theme, settings, window, props, openOverlay, checking, appHome } from "herdr";
 
 // Reads that write nothing under .git, so a folder watch elsewhere does not loop.
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -68,14 +68,41 @@ export function parseDiff(out) {
   return hunks.map(h => ({ rows: hunkRows(h), patch: [...header, ...h].join("\n") + "\n" }));
 }
 
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// `git for-each-ref refs/heads refs/remotes`: local branches, then remote ones nobody has locally yet (origin/HEAD skipped).
+function parseBranches(out) {
+  const local = [], remote = new Set();
+  for (const ref of out.split("\n")) {
+    const l = /^refs\/heads\/(.+)$/.exec(ref), r = /^refs\/remotes\/[^/]+\/(.+)$/.exec(ref);
+    if (l) local.push(l[1]);
+    else if (r && r[1] !== "HEAD") remote.add(r[1]);
+  }
+  const have = new Set(local);
+  return [
+    ...local.sort().map(name => ({ name, remote: false })),
+    ...[...remote].filter(n => !have.has(n)).sort().map(name => ({ name, remote: true })),
+  ];
+}
+
+const plural = (n, one, many) =>`${n} ${n === 1 ? one : many}`;
 const pending = f => f.y !== ".";
 const approved = f => f.x !== "." && !f.fresh;
+
+// Same Material icon as the Files panel (its table, read once: mods can't import each other).
+let ICONS = null;
+readTextFile(`${appHome()}/mods/my-files/icons.js`).then(t => { ICONS = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }).catch(() => {});
+function fileIcon(path) {
+  if (!ICONS) return "mods/my-files/file.svg";
+  const n = path.split("/").pop().toLowerCase();
+  let icon = ICONS.fileNames[n];
+  for (let i = n.indexOf("."); !icon && i !== -1; i = n.indexOf(".", i + 1)) icon = ICONS.fileExtensions[n.slice(i + 1)];
+  return `mods/my-files/material/${icon ?? ICONS.file}.svg`;
+}
 
 export default class Git extends View {
   init(_props, cx) {
     this.summaryMode = props()?.summary === true;
     this.status = null; this.hunks = []; this.skipped = new Set(); this.message = "";
+    this.branches = null; this.branchOpen = false;
     if (checking()) return;
     if (!this.summaryMode) {
       this.input = InputState.new({ placeholder: "Mensagem do commit" });
@@ -181,6 +208,28 @@ export default class Git extends View {
     });
   }
 
+  // Read on each open, so a fetch shows up.
+  loadBranches(cx) {
+    const s = this.status;
+    if (!s) return;
+    this.branches = null;
+    cx.spawn(async cx => {
+      try {
+        const r = await this.git(s, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"]);
+        this.branches = r.code === 0 ? parseBranches(r.stdout) : [];
+        if (r.code !== 0) this.note = `Branches: ${r.stderr.trim()}`;
+      } catch (e) { this.note = `Branches: ${e}`; this.branches = []; }
+      cx.notify();
+    });
+  }
+
+  // git switch keeps uncommitted changes that don't clash; a remote-only name becomes a tracking branch.
+  switchBranch(cx, name) {
+    this.branchOpen = false;
+    if (name === this.status?.branch) return cx.notify();
+    this.act(cx, "Trocar", s => this.git(s, ["switch", name]));
+  }
+
   commit(cx, andPush) {
     const message = this.message.trim();
     if (!message || !this.status?.files.some(approved)) return;
@@ -274,6 +323,7 @@ export default class Git extends View {
       .when(on, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
       .on_click((_e, cx) => { this.sel = { path: f.path, staged }; this.skipped.clear(); this.reload = true; this.refresh(cx); })
       .child(div().w(12).flex_none().text_size(11).font_medium().text_color(color).child(letter))
+      .child(image(fileIcon(f.path)).size(16).flex_none())
       .child(h_flex().flex_1().min_w(0).child(div().min_w(0).truncate().child(name))
         .when(parts.length > 0, el => el.child(div().ml(6).min_w(0).truncate().text_size(11).text_color(t.dim).child(parts.join("/")))))
       .child(div().id(`file-act-${staged ? "s" : "p"}-${f.path}`).flex_none().px(6).rounded(5).text_size(11.5)
@@ -321,6 +371,21 @@ export default class Git extends View {
       .when(!skipped, el => el.child(v_flex().py(4).children(body.map(r => this.row(r, t, false))))) ;
   }
 
+  // The branch picker's content: click a branch to switch to it.
+  branchList(t) {
+    const list = this.branches, current = this.status?.branch;
+    return v_flex().id("branch-list").w(280).max_h(340).overflow_y_scroll().p(4).gap(1).rounded(8)
+      .border_1().border_color(t.border).bg(t.popover).text_size(12.5)
+      .when(list === null, el => el.child(div().px(10).py(6).text_color(t.dim).child("Lendo branches…")))
+      .when(list?.length === 0, el => el.child(div().px(10).py(6).text_color(t.dim).child("Nenhuma branch")))
+      .children((list ?? []).map(b => h_flex().id(`branch-${b.remote ? "r" : "l"}-${b.name}`).h(28).px(10).gap(8).items_center()
+        .rounded(6).cursor_pointer().hover(st => st.bg(t.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.switchBranch(cx, b.name); })
+        .child(div().w(12).flex_none().text_color(t.done).child(b.name === current ? "✓" : ""))
+        .child(div().flex_1().min_w(0).truncate().child(b.name))
+        .when(b.remote, el => el.child(div().text_size(11).text_color(t.dim).child("remota")))));
+  }
+
   dialog(t) {
     const s = this.status;
     const mono = settings().font_family ?? "JetBrains Mono";
@@ -332,7 +397,13 @@ export default class Git extends View {
     return v_flex().id("git").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .child(h_flex().h(48).flex_none().px(16).gap(10).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().child("Mudanças"))
-        .child(h_flex().gap(5).items_center().text_color(t.muted).child(svg("mods/workspace-chrome/branch.svg").size(12)).child(s.branch ?? "detached"))
+        .child(Popover.new("branch-switch")
+          .trigger(h_flex().id("branch-chip").h(26).px(6).gap(5).items_center().rounded(6).cursor_pointer()
+            .text_color(t.muted).hover(st => st.bg(t.hover)).tooltip("Trocar de branch")
+            .child(svg("mods/workspace-chrome/branch.svg").size(12)).child(s.branch ?? "detached"))
+          .content(this.branchList(t))
+          .open(Boolean(this.branchOpen))
+          .on_open_change((open, cx) => { this.branchOpen = open; if (open) this.loadBranches(cx); cx.notify(); }))
         .children(this.syncText(s, t).map(x => div().text_size(12).text_color(x.color).child(x.text)))
         .child(div().flex_1())
         .when(Boolean(this.busy), el => el.child(div().text_size(12).text_color(t.dim).child(`${this.busy}…`)))
@@ -352,6 +423,7 @@ export default class Git extends View {
         .child(div().flex_1().min_w(0).h_full().relative()
           .child(v_flex().id("git-diff").absolute().inset_0().overflow_y_scroll().p(12).font_family(mono).text_size(12)
             .when(Boolean(this.sel), el => el.child(h_flex().mb(10).gap(8).items_center().font_family(settings().ui_font ?? "Geist").text_size(13)
+              .child(image(fileIcon(this.sel.path)).size(16).flex_none())
               .child(div().font_medium().child(this.sel.path))
               .child(div().text_size(11.5).text_color(t.dim).child(this.sel.staged ? "aprovado · Desfazer tira do commit" : "Aprovar manda o trecho para o commit"))))
             .children(shown.map((h, i) => this.hunk(t, h, i, Boolean(this.sel?.staged))))
