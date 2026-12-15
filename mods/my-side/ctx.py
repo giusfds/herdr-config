@@ -36,6 +36,11 @@ def last_used(path):
     return None
 
 
+# Kiro and Codex write no status-line file: read their sessions from disk, matched to the terminal by process.
+for term, d in {**usagelib.codex_sessions(), **usagelib.kiro_sessions()}.items():
+    out[term] = d["used"]
+    windows[term] = d.get("window")
+
 for p in glob.glob(f"{state}/herdr-subagents/*.json"):
     try:
         d = json.load(open(p))

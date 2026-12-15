@@ -61,10 +61,11 @@ export default class Tabs extends View {
     if (!checking()) {
       const poll = cx => cx.spawn(async cx => {
         const f = focused();
-        const key = `${f?.terminal}`;
+        const program = panes().find(p => p.focused)?.program?.key ?? "";
+        const key = `${f?.terminal}|${program}`;
         if (window()?.visible === false && key === this.usageKey) return;
         try {
-          const r = await exec("python3", [`${appHome()}/mods/my-tabs/usage.py`, f?.terminal ?? ""], { timeout: 10000 });
+          const r = await exec("python3", [`${appHome()}/mods/my-tabs/usage.py`, f?.terminal ?? "", program], { timeout: 10000 });
           if (r.code === 0) { this.usage = JSON.parse(r.stdout); this.usageKey = key; cx.notify(); }
         } catch {}
       });
@@ -193,31 +194,27 @@ export default class Tabs extends View {
         .child(svg(`mods/my-tabs/${on ? "coffee-full" : "coffee"}.svg`).size(15)));
   }
 
-  // Token usage, like Codenotch: the focused Claude session's context and the plan's 5h / weekly limits.
+  // Usage of the focused agent, as that agent shows it: Claude (context, 5h, week), Codex (the same),
+  // Kiro (context, monthly credits). Anything else shows the Claude plan limits.
   usageChip(t) {
-    const { plan } = this.usage ?? {};
-    // Context and cost belong to a Claude terminal; on Kiro or a shell they would be another session's.
-    const claudeFocused = panes().find(p => p.focused)?.program?.key === "claude";
-    const session = claudeFocused ? this.usage?.session : null;
-    if (!plan && !session) return div();
+    const { plan = [], session } = this.usage ?? {};
+    if (!plan.length && !session) return div();
     const k = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
     const pct = x => Math.round(x * 100);
     const tone = x => x >= 0.9 ? t.blocked : x >= 0.7 ? (t.done ?? t.accent) : t.muted;
     const left = ms => { const m = Math.max(0, Math.round((ms - Date.now()) / 60000)); return m >= 1440 ? `${Math.floor(m / 1440)}d` : m >= 60 ? `${Math.floor(m / 60)}h${m % 60}m` : `${m}m`; };
     const part = (label, x) => h_flex().h(24).px(9).gap(6).items_center().rounded(6).border_1().border_color(t.border).bg(t.chrome)
       .child(div().text_color(t.dim).child(label)).child(div().font_medium().text_color(tone(x)).child(`${pct(x)}%`));
-    const ctx = session?.used;
     const tip = [
-      session && `Contexto: ${pct(session.used)}%${session.tokens ? ` (${k(session.tokens)} tokens)` : ""}${session.model ? " · " + session.model : ""}`,
+      session && `Contexto: ${pct(session.used)}%${session.tokens ? ` (${k(session.tokens)}${session.window ? ` de ${k(session.window)}` : ""} tokens)` : ""}${session.model ? " · " + session.model : ""}`,
       session?.cost != null && `Custo da sessão: US$ ${session.cost.toFixed(2)} (estimado, preço de tabela)`,
-      plan?.session && `Limite 5h: ${pct(plan.session.used)}%${plan.session.resets ? ` · reinicia em ${left(plan.session.resets)}` : ""}`,
-      plan?.weekly_all && `Semanal: ${pct(plan.weekly_all.used)}%${plan.weekly_all.resets ? ` · reinicia em ${left(plan.weekly_all.resets)}` : ""}`,
+      session?.credits != null && `Créditos da sessão: ${session.credits.toFixed(2)}`,
+      ...plan.map(w => `${w.label === "5h" ? "Limite 5h" : w.label === "Semana" ? "Semanal" : "Créditos do mês"}: ${pct(w.used)}%${w.spent != null ? ` (${w.spent} usados)` : ""}${w.resets ? ` · reinicia em ${left(w.resets)}` : ""}`),
     ].filter(Boolean).join("\n");
     return h_flex().id("usage-chip").h(TAB_HEIGHT).self_end().flex_none().items_center().mr(8)
       .child(h_flex().id("usage-boxes").gap(6).items_center().text_size(11.5).tooltip(tip)
-        .when(Boolean(session), el => el.child(part("Contexto", ctx)))
-        .when(Boolean(plan?.session), el => el.child(part("5h", plan.session.used)))
-        .when(Boolean(plan?.weekly_all), el => el.child(part("Semana", plan.weekly_all.used))));
+        .when(Boolean(session), el => el.child(part("Contexto", session.used)))
+        .children(plan.map(w => part(w.label, w.used))));
   }
 
   render(cx) {
