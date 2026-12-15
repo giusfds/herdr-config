@@ -257,7 +257,8 @@ export default class Files extends View {
     let name = parts.at(-1);
     if (sp.tabs.some(t => t.name === name)) name = `${parts.at(-2) ?? ""}/${name}`;
     setShared("md-view.open", { ...open, [`${sp.id}|${name}`]: { path: file, machine } });
-    run("tab.new", { space: sp.id, name, mod: "md-view", props: { file, machine } });
+    if (machine === null) run("tab.new", { space: sp.id, name, folder: "/" + parts.slice(0, -1).join("/"), argv: ["/opt/homebrew/bin/nvim", file] });
+    else run("tab.new", { space: sp.id, name, mod: "md-view", props: { file, machine } });
   }
 
   show(path, cx) {

@@ -1,17 +1,17 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, TextView, TextareaState, Textarea } from "gpui-base";
-import { checking, closeOverlay, exec, nextCommand, pickFiles, props, readTextFile, settings, theme, writeTextFile } from "herdr";
+import { checking, closeOverlay, exec, nextCommand, pickFiles, props, readTextFile, theme, writeTextFile } from "herdr";
 import { openMarkdown } from "./open.js";
 
-// A Markdown file as the main screen, edited where it is shown:
-// every block (paragraph, heading, list, code, quote…) is drawn formatted, and clicking one
-// turns just that block into editable text. Leaving it (click elsewhere, Esc) draws it
-// formatted again. A blank line splits a block in two, so typing flows on. No buttons: the
-// file saves itself shortly after the last keystroke.
+// A Markdown file as the main screen, one flowing page. Everything is drawn formatted except
+// the paragraph the cursor is in, which shows its Markdown (as Obsidian does for the current
+// line). No boxes, no buttons: click anywhere to write, Enter starts the next paragraph (and
+// continues lists and quotes), and the file saves itself when typing pauses.
 
 const FENCE = /^\s*(```+|~~~+)/;
+const LIST = /^(\s*)([-*+]|\d+\.)\s+(.*)$/;
+const PROSE_FONT = "SF Pro Text";
 
-// Splits Markdown source into blocks at blank lines, keeping fenced code (blank lines and all) whole.
 function parse(text) {
   const blocks = [];
   let cur = [];
@@ -32,7 +32,6 @@ function parse(text) {
   return blocks;
 }
 
-// True while the text ends inside a code fence that is still open.
 function openFence(text) {
   let fence = null;
   for (const line of text.split("\n")) {
@@ -54,12 +53,13 @@ export default class MdView extends View {
     const p = props() ?? {};
     this.file = p.file ?? null;
     this.machine = p.machine ?? null;
-    this.text = null; // the whole file as the screen has it
-    this.disk = null; // what the file held when last read or saved
+    this.text = null;
+    this.disk = null;
     this.blocks = [];
     this.nextId = 1;
-    this.editing = null; // id of the block being edited
+    this.editing = null;
     this.ta = null;
+    this.busy = false; // set while this view rewrites the textarea itself
     this.edited = false;
     this.lastEdit = 0;
     this.linkAt = 0;
@@ -79,7 +79,6 @@ export default class MdView extends View {
     });
   }
 
-  // Opened with no file (the command palette): ask for one, open it in a tab, close.
   pick(cx) {
     cx.spawn(async cx => {
       try {
@@ -91,7 +90,7 @@ export default class MdView extends View {
     });
   }
 
-  get readonly() { return this.machine !== null; } // writeTextFile only reaches this computer
+  get readonly() { return this.machine !== null; }
   get dirty() { return this.edited && this.text !== null && this.text !== this.disk; }
 
   setFromDisk(text) {
@@ -112,7 +111,6 @@ export default class MdView extends View {
     cx.notify();
   }
 
-  // Autosaves once typing pauses, and notices when the file changes on disk.
   async tick(cx) {
     if (this.text === null) return;
     if (this.dirty && Date.now() - this.lastEdit > 900) await this.save(cx);
@@ -131,15 +129,13 @@ export default class MdView extends View {
     const snap = this.text;
     try {
       await writeTextFile(this.file, snap, this.disk);
-      this.disk = snap;
-      this.error = null;
-      this.changed = false;
+      this.disk = snap; this.error = null; this.changed = false;
     } catch { this.error = "O arquivo mudou no disco. Recarregue antes de continuar."; this.changed = true; }
     this.saving = false;
     cx.notify();
   }
 
-  // ── editing one block ──────────────────────────────────────────────────────
+  // ── editing ────────────────────────────────────────────────────────────────
 
   startEdit(id, cx) {
     if (this.readonly || this.editing === id) return;
@@ -152,10 +148,10 @@ export default class MdView extends View {
     const b = this.blocks.find(x => x.id === id);
     if (!b) return;
     const ta = TextareaState.new({ value: b.src, rows: 1 });
-    ta.set_auto_grow(1, 40);
+    ta.set_auto_grow(1, 60);
     ta.set_soft_wrap(true);
     ta.on("change", (_e, cx) => this.onChange(ta, cx));
-    ta.on("blur", (_e, cx) => this.onBlur(ta, cx));
+    ta.on("blur", (_e, cx) => { if (this.ta === ta) { this.commit(); cx.notify(); } });
     this.ta = ta;
     this.editing = id;
     ta.focus();
@@ -169,38 +165,68 @@ export default class MdView extends View {
     if (old) { try { old.release(); } catch {} }
   }
 
-  onBlur(ta, cx) {
-    if (this.ta !== ta) return;
-    this.commit();
-    cx.notify();
+  // Splits `b` at the paragraph break and moves the cursor to a fresh block after it.
+  splitAfter(b, head, tail) {
+    b.src = head;
+    b.v++;
+    const nb = { id: this.nextId++, src: tail, v: 0 };
+    this.blocks.splice(this.blocks.indexOf(b) + 1, 0, nb);
+    this.closeEditor();
+    this.openEditor(nb.id);
   }
 
   onChange(ta, cx) {
-    if (this.ta !== ta) return;
+    if (this.ta !== ta || this.busy) return;
     const b = this.blocks.find(x => x.id === this.editing);
     if (!b) return;
-    const val = ta.value();
+    let val = ta.value();
     if (val !== b.src) { this.edited = true; this.lastEdit = Date.now(); }
     b.src = val;
-    // A blank line ends the block: what follows becomes the next one, and the cursor goes there.
+
     if (!openFence(val)) {
       const parts = parse(val);
-      const endsBlank = /\n[ \t]*\n$/.test(val);
-      if (parts.length >= 1 && (parts.length > 1 || endsBlank)) {
+      if (parts.length > 1) {
+        // Pasted several paragraphs: the rest become their own blocks.
         const news = parts.slice(1).map(src => ({ id: this.nextId++, src, v: 0 }));
-        if (endsBlank) news.push({ id: this.nextId++, src: "", v: 0 });
-        b.src = parts[0];
-        b.v++;
+        b.src = parts[0]; b.v++;
         this.blocks.splice(this.blocks.indexOf(b) + 1, 0, ...news);
         this.closeEditor();
         this.openEditor(news[news.length - 1].id);
+      } else if (val.endsWith("\n") && ta.selected_range().start === val.length) {
+        // Enter at the end of the paragraph.
+        const body = val.replace(/\n+$/, "");
+        const lines = body.split("\n");
+        const last = lines[lines.length - 1];
+        const li = last.match(LIST);
+        const quote = last.match(/^(\s*>+\s?)(.*)$/);
+        if (/\n\n$/.test(val) || body === "") {
+          this.splitAfter(b, body, "");
+        } else if (li && li[3].trim() === "") {            // Enter on an empty bullet leaves the list
+          this.splitAfter(b, lines.slice(0, -1).join("\n"), "");
+        } else if (li) {                                    // continue the list
+          const n = /^\d+\./.test(li[2]) ? `${parseInt(li[2], 10) + 1}.` : li[2];
+          this.busy = true;
+          const next = `${body}\n${li[1]}${n} `;
+          ta.set_value(next); ta.set_selected_range({ start: next.length, end: next.length });
+          this.busy = false; b.src = next;
+        } else if (quote && quote[2].trim() === "") {
+          this.splitAfter(b, lines.slice(0, -1).join("\n"), "");
+        } else if (quote) {
+          this.busy = true;
+          const next = `${body}\n${quote[1]}`;
+          ta.set_value(next); ta.set_selected_range({ start: next.length, end: next.length });
+          this.busy = false; b.src = next;
+        } else if (/^#{1,6}\s/.test(body) || lines.length === 1) {
+          this.splitAfter(b, body, "");                     // a heading or one-line paragraph ends here
+        } else {
+          this.splitAfter(b, body, "");
+        }
       }
     }
     this.text = serialize(this.blocks);
     cx.notify();
   }
 
-  // Leaves edit mode: the block is drawn formatted again.
   commit() {
     if (this.editing === null) return;
     const b = this.blocks.find(x => x.id === this.editing);
@@ -216,6 +242,8 @@ export default class MdView extends View {
 
   appendBlock(cx) {
     if (this.readonly) return;
+    const last = this.blocks[this.blocks.length - 1];
+    if (last && this.editing === last.id) return;
     this.commit();
     const b = { id: this.nextId++, src: "", v: 0 };
     this.blocks.push(b);
@@ -223,10 +251,8 @@ export default class MdView extends View {
     cx.notify();
   }
 
-  // ── links ──────────────────────────────────────────────────────────────────
-
-  link(url, cx) {
-    this.linkAt = Date.now(); // the click that opened a link must not also start editing
+  link(url) {
+    this.linkAt = Date.now();
     if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return exec("open", [url]).catch(() => {});
     const base = this.file.split("/").slice(0, -1);
     const rel = url.split("#")[0];
@@ -240,48 +266,41 @@ export default class MdView extends View {
 
   // ── drawing ────────────────────────────────────────────────────────────────
 
-  renderBlock(t, font, b) {
+  renderBlock(t, b) {
     if (b.id === this.editing && this.ta) {
-      return div().id(`md-edit-${b.id}`).w_full().rounded(8).px(12).py(8).my(2).bg(t.raised ?? t.surface)
-        .border(1).border_color(t.accent)
-        .child(Textarea.new(this.ta).w_full().font_family(font.font_family).text_size(Math.max(12, (font.font_size ?? 14) - 1)));
+      return div().id(`md-edit-${b.id}`).w_full().py(5)
+        .child(Textarea.new(this.ta).w_full().font_family(PROSE_FONT).text_size(15));
     }
-    return div().id(`md-block-${b.id}`).w_full().rounded(8).px(12).py(2).my(2).border(1).border_color(t.background)
-      .when(!this.readonly, el => el.cursor_text().hover(s => s.bg(t.hover)))
-      .on_click((_e, cx) => {
-        if (Date.now() - this.linkAt < 500) return;
-        this.startEdit(b.id, cx);
-      })
-      .child(TextView.markdown(`md-text-${b.id}-${b.v}`, b.src).on_link_click((url, cx) => this.link(url, cx)));
+    return div().id(`md-block-${b.id}`).w_full().py(5)
+      .when(!this.readonly, el => el.cursor_text())
+      .on_click((_e, cx) => { if (Date.now() - this.linkAt > 500) this.startEdit(b.id, cx); })
+      .child(TextView.markdown(`md-text-${b.id}-${b.v}`, b.src).on_link_click(url => this.link(url)));
   }
 
   render(cx) {
     const t = theme();
     if (!this.file) return div().size_full();
     const name = this.file.split("/").pop();
-    const font = settings();
     return v_flex().id("md-view").size_full().min_h(0).bg(t.background).text_color(t.foreground)
       .on_key_down((e, cx2) => {
         if (e.keystroke === "escape" && this.editing !== null) { this.commit(); cx2.notify(); cx2.stop_propagation(); }
         else if (e.keystroke === "cmd-s") { this.save(cx2); cx2.stop_propagation(); }
       })
-      .child(h_flex().h(34).flex_none().px(16).gap(8).items_center()
+      .child(h_flex().h(34).flex_none().px(20).gap(8).items_center()
         .child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(name))
-        .when(this.dirty, el => el.child(div().size(6).rounded_full().flex_none().bg(t.accent).tooltip("Salvando…")))
-        .when(this.readonly, el => el.child(div().text_size(11).text_color(t.dim).child("somente leitura (outra máquina)")))
+        .when(this.dirty, el => el.child(div().size(6).rounded_full().flex_none().bg(t.accent)))
+        .when(this.readonly, el => el.child(div().text_size(11).text_color(t.dim).child("somente leitura")))
         .child(div().flex_1())
         .when(this.changed, el => el.child(div().id("md-reload").text_size(12).text_color(t.accent).cursor_pointer()
-          .on_click((_e, cx2) => { this.load(cx2); })
-          .child("Mudou no disco · recarregar"))))
-      .when(Boolean(this.error), el => el.child(div().px(16).py(6).text_size(12).text_color(t.blocked).child(this.error)))
-      .when(this.text === null && !this.error, el => el.child(div().p(16).text_color(t.dim).child("Abrindo…")))
+          .on_click((_e, cx2) => this.load(cx2)).child("Mudou no disco · recarregar"))))
+      .when(Boolean(this.error), el => el.child(div().px(20).py(6).text_size(12).text_color(t.blocked).child(this.error)))
+      .when(this.text === null && !this.error, el => el.child(div().p(20).text_color(t.dim).child("Abrindo…")))
       .when(this.text !== null, el => el.child(
-        v_flex().id("md-scroll").flex_1().min_h(0).overflow_y_scrollbar().items_center().px(24).pb(40)
-          .child(v_flex().w_full().max_w(780).text_size(15)
-            .children(this.blocks.map(b => this.renderBlock(t, font, b)))
-            // Empty space under the text: click to write a new paragraph at the end.
-            .child(div().id("md-tail").w_full().min_h(160).flex_1().cursor_text()
+        v_flex().id("md-scroll").flex_1().min_h(0).overflow_y_scrollbar().items_center().px(32).pb(40)
+          .child(v_flex().w_full().max_w(760).text_size(15)
+            .children(this.blocks.map(b => this.renderBlock(t, b)))
+            .child(div().id("md-tail").w_full().min_h(200).flex_1().cursor_text()
               .on_click((_e, cx2) => this.appendBlock(cx2))
-              .when(this.blocks.length === 0 && !this.readonly, el2 => el2.child(div().px(12).py(4).text_color(t.dim).child("Clique para começar a escrever…")))))));
+              .when(this.blocks.length === 0 && !this.readonly, el2 => el2.child(div().py(4).text_color(t.dim).child("Clique para começar a escrever…")))))));
   }
 }
