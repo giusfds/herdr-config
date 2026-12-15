@@ -1,12 +1,15 @@
 import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, settings, exec, focused, appHome } from "herdr";
+import { spaces, panes, agents, checking, run, openOverlay, theme, window, shared, setShared, layout, settings, exec, focused, appHome } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 const TAB_HEIGHT = 35;
+const COFFEE_BLUE = "#3794ff";
+const COFFEE_GRACE = 20000;
+const coffeeState = () => shared("coffee") ?? { manual: false, muted: false };
 
 // A tab Herdr named (unnamed, or after its program) follows its agent's live
 // title, as the agents list does; a name the person gave stays.
@@ -72,6 +75,7 @@ export default class Tabs extends View {
       poll(cx);
       cx.timer.every(10000, poll);
       this.caffeinate(cx, "status");
+      cx.timer.every(3000, cx => this.coffeeTick(cx));
     }
     this.pressed = null;
     this.scroll = ScrollHandle.new();
@@ -171,7 +175,8 @@ export default class Tabs extends View {
     }
   }
 
-  // Coffee button: keeps the Mac awake (caffeinate) while on.
+  // Coffee button: keeps the Mac awake (caffeinate). Automatic while any agent is working;
+  // a click turns it off even then (until the agents stop), or on by hand when none runs.
   caffeinate(cx, action) {
     cx.spawn(async cx => {
       try {
@@ -182,15 +187,38 @@ export default class Tabs extends View {
     });
   }
 
+  // True while an agent works, and for COFFEE_GRACE ms after, so pauses between steps don't flap it.
+  agentsRunning() {
+    const now = Date.now();
+    if (agents().some(a => a.status === "working")) this.lastWork = now;
+    return now - (this.lastWork ?? 0) < COFFEE_GRACE;
+  }
+
+  coffeeTick(cx, st = coffeeState()) {
+    const running = this.agentsRunning();
+    // The "off while agents run" choice ends with the run: the next one starts awake again.
+    if (!running && st.muted) { st = { ...st, muted: false }; setShared("coffee", st); }
+    const want = Boolean(st.manual || (running && !st.muted));
+    if (want !== this.awake) this.caffeinate(cx, want ? "on" : "off");
+  }
+
+  coffeeClick(cx) {
+    const running = this.agentsRunning();
+    const st = this.awake ? { manual: false, muted: running } : { manual: !running, muted: false };
+    setShared("coffee", st);
+    this.coffeeTick(cx, st);
+  }
+
   coffeeButton(t) {
     const on = Boolean(this.awake);
+    const auto = on && !coffeeState().manual;
     return h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().mr(6)
       .child(div().id("caffeinate").size(28).flex().items_center().justify_center().rounded(7)
-        .when(on, el => el.bg(t.selected)).text_color(on ? t.accent : t.muted)
-        .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-        .tooltip(on ? "Mac acordado · clique para liberar" : "Manter o Mac acordado")
+        .when(on, el => el.bg(t.selected)).text_color(on ? COFFEE_BLUE : t.muted)
+        .hover(s => s.bg(t.hover).text_color(on ? COFFEE_BLUE : t.foreground)).cursor_pointer()
+        .tooltip(on ? (auto ? "Mac acordado (agente rodando) · clique para liberar" : "Mac acordado · clique para liberar") : "Manter o Mac acordado")
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => this.caffeinate(cx, "toggle"))
+        .on_click((_e, cx) => this.coffeeClick(cx))
         .child(svg(`mods/my-tabs/${on ? "coffee-full" : "coffee"}.svg`).size(15)));
   }
 
