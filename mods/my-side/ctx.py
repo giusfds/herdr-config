@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """Context use per Herdr agent, for the Agents list: {"t3": 0.47, "t3~<subagent id>": 0.12}.
 Main agents: what the Claude status line wrote (claude/statusline.py). Subagents: their own transcripts."""
-import glob, json, os, time
+import glob, json, os, sys, time
+
+sys.path.insert(0, f"{os.path.expanduser('~')}/.config/herdr-app/claude")
+import usagelib
 
 home = os.path.expanduser("~")
 state = f"{home}/.local/state"
 out, windows = {}, {}
 
-for p in glob.glob(f"{state}/herdr-ctx/*.json"):
-    try:
-        d = json.load(open(p))
-    except Exception:
-        continue
-    if time.time() - d.get("at", 0) < 6 * 3600:
-        term = os.path.basename(p)[:-5]
+for p in glob.glob(f"{state}/herdr-ctx/t*.json"):
+    term = os.path.basename(p)[:-5]
+    d = usagelib.session(term)
+    if d:
         out[term] = d["used"]
-        windows[term] = d.get("window")
+        # Claude's % is of its auto-compact window: the same denominator turns a subagent's tokens into a comparable %.
+        windows[term] = d["tokens"] / d["used"] if d.get("tokens") and d["used"] > 0 else d.get("window")
 
 
 def last_used(path):

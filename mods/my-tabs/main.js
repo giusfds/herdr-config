@@ -61,10 +61,10 @@ export default class Tabs extends View {
     if (!checking()) {
       const poll = cx => cx.spawn(async cx => {
         const f = focused();
-        const key = `${f?.terminal}|${f?.cwd}`;
+        const key = `${f?.terminal}`;
         if (window()?.visible === false && key === this.usageKey) return;
         try {
-          const r = await exec("python3", [`${appHome()}/mods/my-tabs/usage.py`, f?.terminal ?? "", f?.cwd ?? ""], { timeout: 10000 });
+          const r = await exec("python3", [`${appHome()}/mods/my-tabs/usage.py`, f?.terminal ?? ""], { timeout: 10000 });
           if (r.code === 0) { this.usage = JSON.parse(r.stdout); this.usageKey = key; cx.notify(); }
         } catch {}
       });
@@ -195,7 +195,10 @@ export default class Tabs extends View {
 
   // Token usage, like Codenotch: the focused Claude session's context and the plan's 5h / weekly limits.
   usageChip(t) {
-    const { plan, session } = this.usage ?? {};
+    const { plan } = this.usage ?? {};
+    // Context and cost belong to a Claude terminal; on Kiro or a shell they would be another session's.
+    const claudeFocused = panes().find(p => p.focused)?.program?.key === "claude";
+    const session = claudeFocused ? this.usage?.session : null;
     if (!plan && !session) return div();
     const k = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
     const pct = x => Math.round(x * 100);
@@ -203,11 +206,12 @@ export default class Tabs extends View {
     const left = ms => { const m = Math.max(0, Math.round((ms - Date.now()) / 60000)); return m >= 1440 ? `${Math.floor(m / 1440)}d` : m >= 60 ? `${Math.floor(m / 60)}h${m % 60}m` : `${m}m`; };
     const part = (label, x) => h_flex().h(24).px(9).gap(6).items_center().rounded(6).border_1().border_color(t.border).bg(t.chrome)
       .child(div().text_color(t.dim).child(label)).child(div().font_medium().text_color(tone(x)).child(`${pct(x)}%`));
-    const ctx = session && session.context / session.window;
+    const ctx = session?.used;
     const tip = [
-      session && `Contexto: ${k(session.context)} / ${k(session.window)} · sessão: ${k(session.input)} in · ${k(session.output)} out${session.model ? " · " + session.model : ""}`,
-      plan?.session && `Limite 5h: ${pct(plan.session.used)}% · reinicia em ${left(plan.session.resets)}`,
-      plan?.weekly_all && `Semanal: ${pct(plan.weekly_all.used)}% · reinicia em ${left(plan.weekly_all.resets)}`,
+      session && `Contexto: ${pct(session.used)}%${session.tokens ? ` (${k(session.tokens)} tokens)` : ""}${session.model ? " · " + session.model : ""}`,
+      session?.cost != null && `Custo da sessão: US$ ${session.cost.toFixed(2)} (estimado, preço de tabela)`,
+      plan?.session && `Limite 5h: ${pct(plan.session.used)}%${plan.session.resets ? ` · reinicia em ${left(plan.session.resets)}` : ""}`,
+      plan?.weekly_all && `Semanal: ${pct(plan.weekly_all.used)}%${plan.weekly_all.resets ? ` · reinicia em ${left(plan.weekly_all.resets)}` : ""}`,
     ].filter(Boolean).join("\n");
     return h_flex().id("usage-chip").h(TAB_HEIGHT).self_end().flex_none().items_center().mr(8)
       .child(h_flex().id("usage-boxes").gap(6).items_center().text_size(11.5).tooltip(tip)
