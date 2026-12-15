@@ -15,6 +15,7 @@
 !/mods/my-tabs/
 !/mods/my-files/
 !/mods/my-git/
+!/mods/md-view/
 !/mods/subagent-view/
 # Rewritten by Herdr on every start
 gpui-kit.d.ts

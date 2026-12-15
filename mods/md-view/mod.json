@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "title": "Markdown",
+  "focusable": true,
+  "link_handlers": [{ "kind": "file", "pattern": "(?i)\\.(md|markdown|mdx)$" }],
+  "palette": [{ "title": "Abrir Markdown…", "command": "mod.open", "args": { "name": "md-view" }, "words": "md markdown readme abrir arquivo" }]
+}

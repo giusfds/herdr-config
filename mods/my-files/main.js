@@ -2,7 +2,7 @@ import ICONS from "./icons.js";
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, run, shared, setShared } from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -244,6 +244,22 @@ export default class Files extends View {
     cx.notify();
   }
 
+  // A Markdown file opens in its own tab (mods/md-view), as the main screen, not in this narrow panel.
+  openMarkdown(path) {
+    const file = under(this.root, path), machine = this.on ?? null;
+    const sp = spaces().find(s => s.active);
+    if (!sp) return;
+    const open = shared("md-view.open") ?? {};
+    const same = Object.entries(open).find(([k, v]) => k.startsWith(`${sp.id}|`) && v.path === file && v.machine === machine);
+    const tab = same && sp.tabs.find(t => t.name === same[0].slice(sp.id.length + 1));
+    if (tab) return run("tab.select", { id: tab.id });
+    const parts = file.split("/").filter(Boolean);
+    let name = parts.at(-1);
+    if (sp.tabs.some(t => t.name === name)) name = `${parts.at(-2) ?? ""}/${name}`;
+    setShared("md-view.open", { ...open, [`${sp.id}|${name}`]: { path: file, machine } });
+    run("tab.new", { space: sp.id, name, mod: "md-view", props: { file, machine } });
+  }
+
   show(path, cx) {
     this.code?.release(); this.code = null; this.file = path; this.fileError = null;
     if (!path || !cx) return;
@@ -269,7 +285,7 @@ export default class Files extends View {
       if (out.length >= TOTAL) break;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name, open = this.folders.has(path), mark = this.marks[under(this.root, path)];
       out.push(h_flex().id(`file-${path}`).h(28).flex_none().pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
-        .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : this.show(path, cx))
+        .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : /\.(md|markdown|mdx)$/i.test(entry.name) ? this.openMarkdown(path) : this.show(path, cx))
         .child(entry.dir ? svg(`mods/my-files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
         .child(image(`mods/my-files/material/${materialIcon(entry.name, entry.dir, open)}.svg`).size(16).flex_none())
         .child(div().flex_1().min_w(0).truncate().child(entry.name))

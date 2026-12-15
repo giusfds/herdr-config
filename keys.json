@@ -74,5 +74,9 @@
     "cmd-right": "send:\u0005",
     "cmd-backspace": "send:\u0015",
     "alt-w": "send:\u001bw"
+  },
+  "mod:md-view": {
+    "cmd-s": "md-view.save",
+    "cmd-e": "md-view.toggle"
   }
 }
