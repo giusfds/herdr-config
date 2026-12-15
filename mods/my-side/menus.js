@@ -1,6 +1,6 @@
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { closeOverlay, exec, keys, machines, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
+import { closeOverlay, exec, keys, knownAgents, machines, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
 import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.js";
 
 export function formatShortcut(keys, mac) {
@@ -50,6 +50,37 @@ export function formatShortcut(keys, mac) {
   }).join(", ");
 }
 
+
+// Agents the menu finds by itself. knownAgents() covers Herdr's table (Claude, Kiro, Codex, Qwen...).
+// For anything else, the command names on PATH are matched against these patterns, so a new
+// wrapper (claude-glm, claude-kimi, a "deepseek" CLI...) shows up without editing anything.
+const AGENT_NAMES = /^(claude|kiro-cli|codex|gemini|qwen|qwen-code|kimi|kimi-cli|deepseek|deepseek-cli|glm|zai|minimax|crush|opencode|aider|goose|droid|cursor-agent|copilot|iflow|openhands|cline|ccr)$/;
+const AGENT_WRAPPERS = /^(claude[-_][\w.-]+|[\w.-]+[-_]claude|kiro[-_]cli[-_][\w.-]+)$/;
+const NOT_AGENTS = /\.(py|js|sh|json|md|txt|plist)$|hook|statusline|subagents?$|^claude-code-router-ui$/;
+const FOUND = "side.launch.agents";
+
+// Every command name on the machine's PATH, as its login shell sees it (so ~/.zshrc's PATH counts).
+async function pathCommands(on) {
+  const script = 'echo "$PATH" | tr ":" "\\n" | while read -r d; do [ -d "$d" ] && ls -1 "$d" 2>/dev/null; done';
+  const r = await exec("sh", ["-c", `exec "\${SHELL:-sh}" -lc '${script}'`], { on, timeout: 15000 });
+  return new Set(r.stdout.split("\n").map(l => l.trim()).filter(Boolean));
+}
+
+export async function findAgents(on) {
+  const [known, names] = await Promise.all([
+    knownAgents({ on }).catch(() => []),
+    pathCommands(on).catch(() => new Set()),
+  ]);
+  const have = new Set(known.filter(a => a.installed).map(a => a.run?.[0]));
+  const list = known.filter(a => a.installed).map(a => ({ key: a.key, name: a.name, icon: a.icon, tint: a.tint, run: a.run }));
+  for (const name of [...names].sort()) {
+    if (have.has(name) || NOT_AGENTS.test(name) || !(AGENT_NAMES.test(name) || AGENT_WRAPPERS.test(name))) continue;
+    have.add(name);
+    list.push({ key: name, name, icon: null, tint: false, run: [name] });
+  }
+  return list;
+}
+
 export function icon(name, size) {
   return svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
 }
@@ -61,6 +92,10 @@ export class SidebarMenu {
     this.colors = false;
     this.focus = cx.focus_handle();
     this.focus.focus();
+    if (options.menu === "launch") {
+      this.launcher(cx);
+      return;
+    }
     if (options.menu !== "space") {
       this.scroll = ScrollHandle.new();
       cx.spawn(async cx => {
@@ -84,6 +119,36 @@ export class SidebarMenu {
         }
       } catch {}
     });
+  }
+
+  // The arrow on a space: start an agent in it without typing its command.
+  launcher(cx) {
+    const space = spaces().find(s => s.id === this.options.space);
+    const on = space?.machine ?? null;
+    this.scroll = ScrollHandle.new();
+    this.launchAgents = shared(FOUND)?.[on ?? ""] ?? null;
+    cx.spawn(async cx => {
+      try {
+        this.launchAgents = await findAgents(on);
+        setShared(FOUND, { ...(shared(FOUND) ?? {}), [on ?? ""]: this.launchAgents });
+      } catch { this.launchAgents ??= []; }
+      this.launchDone = true;
+      cx.notify();
+    });
+  }
+
+  launchItems() {
+    const id = this.options.space;
+    const start = argv => () => {
+      closeOverlay(props().overlay);
+      run("tab.new", argv ? { space: id, argv } : { space: id });
+    };
+    const items = [{ label: "Terminal", icon: "square-pen", action: start(null) }];
+    for (const a of this.launchAgents ?? []) {
+      items.push({ label: a.name, agent: a, action: start(a.run), hint: a.run[0] !== a.name.toLowerCase() ? a.run.join(" ") : "" });
+    }
+    if (!this.launchDone && !this.launchAgents) items.push({ label: "Procurando agentes…", icon: "clock", action: () => {} });
+    return items;
   }
 
   machines() {
@@ -137,7 +202,7 @@ export class SidebarMenu {
   }
 
   render(t) {
-    const menu = this.options.menu === "space" ? this.spaceItems() : this.machines();
+    const menu = this.options.menu === "space" ? this.spaceItems() : this.options.menu === "launch" ? this.launchItems() : this.machines();
     const selected = shared("space.colors")?.[this.options.space] ?? DEFAULT_COLOR;
     return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .when(Boolean(this.scroll) && menu.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll))
@@ -169,7 +234,9 @@ export class SidebarMenu {
             item.action();
             cx.notify();
           })
-          .child(icon(item.icon, 14).text_color(t.muted))
+          .child(item.agent ? (item.agent.icon
+            ? (item.agent.tint ? svg(item.agent.icon).size(14).flex_none().text_color(t.foreground) : image(item.agent.icon).size(14).flex_none())
+            : icon("square-pen", 14).text_color(t.muted)) : icon(item.icon, 14).text_color(t.muted))
           .child(div().flex_1().truncate().child(item.label))
           .when(Boolean(item.hint), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(item.hint)))
           .when(item.checked, el => el.child(icon("check", 14)))

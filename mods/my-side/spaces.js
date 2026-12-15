@@ -363,6 +363,10 @@ export class SpaceList {
     });
   }
 
+  launchMenu(w) {
+    openOverlay({ mod: "my-side", kind: "popup", width: 236, height: 300, props: { menu: "launch", space: w.id } });
+  }
+
   menu(w) {
     openOverlay({ mod: "my-side", kind: "popup", width: 216, height: 260, props: { menu: "space", space: w.id } });
   }
@@ -628,7 +632,12 @@ export class SpaceList {
           .when(Boolean(branch), el => el.child(svg("mods/workspace-chrome/branch.svg").size(10).flex_none()))
           .child(div().min_w(0).truncate().child(sub))))
       .when(status === "working", el => el.child(this.workingIcon(w, t)))
-      .when(status === "blocked" || status === "done", el => el.child(div().size(7).rounded_full().flex_none().bg(t[status])));
+      .when(status === "blocked" || status === "done", el => el.child(div().size(7).rounded_full().flex_none().bg(t[status])))
+      .child(h_flex().id(`launch-${w.id}`).size(22).flex_none().items_center().justify_center().rounded(6)
+        .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().tooltip("Iniciar agente")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); this.launchMenu(w); })
+        .child(svg("mods/workspace-chrome/chevron-down.svg").size(13).flex_none()));
   }
 
   compact({ w }, t, fill) {
