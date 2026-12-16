@@ -38,7 +38,7 @@ Also:
 
 ## Where things are
 
-- `mods/my-side`: `main.js` (sidebar), `spaces.js` (spaces list), `agents.js` (Agents list), `agent-util.js` (rank, titles, icons, chips, fold store), `trees.js` (git tree per agent, collision warning), `menus.js`, `ctx.py`.
+- `mods/my-side`: `main.js` (sidebar), `spaces.js` (spaces list), `space-util.js` (places, repo names, core machines), `space-marks.js` (palette, avatars, status marks), `agents.js` (Agents list), `agent-util.js` (rank, titles, icons, chips, fold store), `trees.js` (git tree per agent, collision warning), `menus.js`, `ctx.py`.
 - `mods/my-git`: `main.js` (strip and dialog), `gitlib.js` (status, branches, location), `diff.js` (hunk parsing), `fileicon.js`.
 - `mods/my-new-menu`, `mods/my-worktree` (new-agent menu, worktree dialog), `mods/my-tabs`, `mods/my-files`, `mods/md-view`, `mods/subagent-view`.
 - `claude/`: status line, subagent hook, sounds, usage library. Mods cannot import each other, so each mod keeps its own copy of any shared helper.
