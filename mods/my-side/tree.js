@@ -86,12 +86,13 @@ export class TreeList extends AgentList {
         (a ? groups.get(key).agents : groups.get(key).terms).push(a ?? p);
       }
       const spStatus = top([...groups.values()].flatMap(g => g.agents), a => a.status);
-      if (!hasGit && ![...groups.values()].some(g => g.agents.length)) continue;
+      if (![...groups.values()].some(g => g.agents.length)) continue; // no agent, no repo/branch rows
       const open = !this.folded.has(`repo-${sp.id}`);
       out.push(this.repoRow(t, sp, open, spStatus, hasGit));
       if (!open) continue;
       const hiddenKeys = shared("tree.hidden") ?? [];
       for (const [branch, g] of groups) {
+        if (!g.agents.length) continue;
         // A hidden branch stays hidden until an agent in it needs you.
         if (branch && hiddenKeys.includes(`${sp.id}|${branch}`) && !g.agents.some(a => a.status === "blocked")) continue;
         const id = `br-${sp.id}-${branch}`;
