@@ -1,5 +1,5 @@
 // Plain helpers for the spaces list: where a space is, repo names, clicking into a terminal, core machines.
-import { spaces, panes, run, hc } from "herdr";
+import { spaces, panes, run, hc, openOverlay } from "herdr";
 
 // Clicking a space goes to its plain terminal (not its agent); none yet → a new terminal tab in its folder.
 export function openTerminal(id) {
@@ -10,6 +10,22 @@ export function openTerminal(id) {
   const term = mine.find((p) => p.focused && !p.program?.agent && !p.status) ?? mine.find((p) => !p.program?.agent && !p.status);
   if (term) return run("pane.focus", { pane: term.pane });
   run("tab.new", { space: id, folder: mine.find((p) => p.cwd)?.cwd ?? s.folder ?? "", name: "terminal" });
+}
+
+// Asks before closing a space; the confirm dialog runs space.close only on Enter / Confirm.
+export function askCloseSpace(id, name) {
+  openOverlay({
+    mod: "confirm",
+    kind: "dialog",
+    modal: true,
+    width: 420,
+    height: 190,
+    props: {
+      title: "Fechar space?",
+      detail: `"${name}" será fechado, junto com os terminais e agentes dele.`,
+      command: { name: "space.close", args: { id } },
+    },
+  });
 }
 
 // Where a space is now: its first terminal's live folder, else where it was made.

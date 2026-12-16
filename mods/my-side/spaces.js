@@ -6,7 +6,7 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
-import { openTerminal, place, spaceLocations, base, repoName, both, coreMachines } from "./space-util.js";
+import { openTerminal, askCloseSpace, place, spaceLocations, base, repoName, both, coreMachines } from "./space-util.js";
 import { PALETTE, DEFAULT_COLOR, markFill, colorFill, letterMark, lettersOn, glyph, tone, EMOJI } from "./space-marks.js";
 
 // Re-exported for menus.js.
@@ -523,6 +523,16 @@ export class SpaceList {
       .child(icon).child(div().text_size(11.5).font_medium().text_color(t.muted).child(String(working.length)));
   }
 
+  // The tinted initial of a space. Clicking it asks to close the space (it never selects it).
+  avatar(w, name, initial, emoji, fill, hex, t) {
+    return h_flex().id(`close-${w.id}`).size(28).flex_none().rounded(8).items_center().justify_center()
+      .cursor_pointer().tooltip("Fechar space")
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); askCloseSpace(w.id, name); })
+      .bg(hex ? fill + "2e" : t.hover).border_1().border_color(hex ? fill + "55" : t.border)
+      .text_size(emoji ? 14 : 12.5).font_bold().text_color(fill).child(initial);
+  }
+
   // A softer two-line row: tinted initial, name, and branch or folder underneath.
   card(w, g, t, fill, on) {
     const emoji = EMOJI.exec(w.name)?.[0];
@@ -535,9 +545,7 @@ export class SpaceList {
     const status = w.status;
     return h_flex().size_full().pl(6).pr(10).gap(10).items_center()
       .child(div().w(3).h(on ? 22 : 0).rounded(2).flex_none().bg(fill))
-      .child(h_flex().size(28).flex_none().rounded(8).items_center().justify_center()
-        .bg(hex ? fill + "2e" : t.hover).border_1().border_color(hex ? fill + "55" : t.border)
-        .text_size(emoji ? 14 : 12.5).font_bold().text_color(fill).child(initial))
+      .child(this.avatar(w, name, initial, emoji, fill, hex, t))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(div().truncate().text_size(13).when(on, el => el.font_medium()).text_color(on ? t.foreground : t.muted).child(name))
         .child(h_flex().gap(4).items_center().min_w(0).text_size(11).text_color(t.dim)
