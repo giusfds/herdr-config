@@ -20,7 +20,8 @@
     "mine": {
       "pane_gaps": "4",
       "sidebar_button": "rail",
-      "helpers": "folded"
+      "helpers": "folded",
+      "space_marks": "letter"
     }
   },
   "font": "FiraCode Nerd Font",
