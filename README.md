@@ -33,7 +33,7 @@ Also:
 - **Git** (`mods/my-git`): a strip above the sidebar footer shows the focused folder's branch, changed files and ↑push / ↓pull. Click it for the review dialog: each hunk has Aprovar / Pular (like `git add -p`), approved ones Desfazer; commit only what was approved (Material file icons, like Files; ✨ IA: `claude -p --model haiku` writes the message from the approved diff, in the repo's commit style), pull and push.
 - **Sounds**: done is a soft Glass, needs-you is Funk twice (`claude/make-sounds.py`). Accent: VS Code blue in `settings.json`.
 - **Token usage** in the tab bar (`mods/my-tabs`): focused session's context plus the plan's 5h/weekly limits (read from Codenotch).
-- **Material Icon Theme** icons in the Files panel (`mods/my-files`).
+- **Material Icon Theme** icons in the Files panel (`mods/my-files`). Clicking a file opens it in a tab on the main screen, not in the panel: images (SVG too) as a picture and JSON formatted (`mods/file-view`), Markdown and everything else (code, config, text) in nvim. Binary formats stay in the panel preview. Routing is in `mods/my-files/open.js`.
 - Codenotch-like alert sounds (Glass when done, Funk when blocked).
 
 ## Where things are
