@@ -9,15 +9,11 @@
 !/layouts/
 /layouts/*
 !/layouts/mine.json
+!/layouts/main-copy.json
 !/mods/
 /mods/*
-!/mods/my-side/
-!/mods/my-tabs/
-!/mods/my-files/
-!/mods/my-new-menu/
-!/mods/my-git/
-!/mods/my-worktree/
-!/mods/my-branch-menu/
+# every personal mod (my-*) is versioned automatically, no need to list new ones
+!/mods/my-*/
 !/mods/README.md
 !/mods/file-view/
 !/mods/md-view/
