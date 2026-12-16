@@ -4,6 +4,7 @@ import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme,
 import { AgentList, groupedBySpace } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList } from "./spaces.js";
+import { TreeList } from "./tree.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 export default class SheetSide extends View {
@@ -15,8 +16,10 @@ export default class SheetSide extends View {
     if (this.part === "spaces") {
       this.spaces = new SpaceList(cx, persist);
       this.scroll = ScrollHandle.new();
+    } else if (this.part === "tree") {
+      this.tree = new TreeList(cx, persist);
     } else if (this.part === "agents") {
-      this.agents = new AgentList(cx, persist);
+      this.agents = new TreeList(cx, persist);
     }
   }
 
@@ -145,6 +148,14 @@ export default class SheetSide extends View {
           .on_click(toggleSidebar).child("»"))));
   }
 
+  treeList(t, narrow) {
+    return v_flex().size_full().min_h(0).text_size(13)
+      .when(!narrow, el => el.child(this.heading(t, "Projects").mx(8).mt(1)
+        .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new")))))
+      .child(v_flex().id("sheet-tree").flex_1().min_h(0).px(narrow ? 0 : 8)
+        .overflow_y_scrollbar().mode("hover").children(this.tree.rows(t, narrow)));
+  }
+
   render() {
     const t = theme();
     if (this.menu) return this.menu.render(t);
@@ -156,6 +167,7 @@ export default class SheetSide extends View {
     switch (this.part) {
       case "top": return this.top(t, narrow, window()?.platform === "macos", width);
       case "foot": return this.footer(t, narrow);
+      case "tree": return this.tree ? this.treeList(t, narrow) : div().size_full();
       case "agents": return this.agents ? this.agentList(t, narrow) : div().size_full();
       default: return this.spaces ? this.spaceList(t, narrow, window()?.platform === "macos", width) : div().size_full();
     }
