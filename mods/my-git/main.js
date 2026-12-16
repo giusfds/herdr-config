@@ -3,100 +3,12 @@
 // see every file's diff, commit only what was approved, pull and push.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, Popover } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, theme, settings, window, props, openOverlay, checking, appHome } from "herdr";
+import { spaces, exec, readTextFile, theme, settings, window, props, openOverlay, closeOverlay, checking } from "herdr";
+import { READ, NETWORK, location, where, readStatus, parseBranches, plural, pending, approved } from "./gitlib.js";
+import { MAX_ROWS, hunkRows, parseDiff } from "./diff.js";
+import { fileIcon } from "./fileicon.js";
 
-// Reads that write nothing under .git, so a folder watch elsewhere does not loop.
-const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
-const MAX_ROWS = 2000;
-// Never wait on a password prompt nobody can see.
-const NETWORK = ["GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes"];
-
-function location() {
-  const space = spaces().find(s => s.active), f = focused();
-  const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
-  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
-}
-const where = () => JSON.stringify(location());
-
-// `git status --porcelain=v2 --branch -z`: branch, ahead/behind and each file's staged (x) and unstaged (y) state.
-async function readStatus(cwd, on) {
-  if (!cwd) return null;
-  const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
-  if (top.code !== 0) return null;
-  const root = top.stdout.trim();
-  const r = await exec("git", [...READ, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"], { cwd: root, on });
-  const s = { root, on, branch: null, upstream: null, ahead: 0, behind: 0, files: [], error: r.code ? r.stderr.trim() : null };
-  const tokens = r.code ? [] : r.stdout.split("\0");
-  for (let i = 0; i < tokens.length; i++) {
-    const line = tokens[i];
-    if (line.startsWith("# branch.head ")) s.branch = line.slice(14);
-    else if (line.startsWith("# branch.upstream ")) s.upstream = line.slice(18);
-    else if (line.startsWith("# branch.ab ")) { const [a, b] = line.slice(12).split(" "); s.ahead = Math.abs(+a); s.behind = Math.abs(+b); }
-    else if (line.startsWith("? ")) s.files.push({ path: line.slice(2), x: ".", y: "?", fresh: true });
-    else if (/^[12u] /.test(line)) {
-      const parts = line.split(" "), skip = { 1: 8, 2: 9, u: 10 }[line[0]];
-      s.files.push({ path: parts.slice(skip).join(" "), x: parts[1][0], y: parts[1][1], conflict: line[0] === "u" });
-      if (line[0] === "2") i++; // a rename's next token is its old path
-    }
-  }
-  return s;
-}
-
-const untab = text => text.replace(/[^\t]*\t/g, s => s.slice(0, -1).padEnd((s.length - 1) - (s.length - 1) % 4 + 4));
-
-// Numbers each line of one hunk.
-function hunkRows(lines) {
-  let old = 0, next = 0;
-  return lines.map(line => {
-    const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
-    if (m) { old = +m[1]; next = +m[2]; return { kind: "@", text: line }; }
-    const kind = line[0], text = untab(line.slice(1)) || " ";
-    if (kind === "-") return { kind, number: old++, text };
-    if (kind === "+") return { kind, number: next++, text };
-    if (kind === " ") { old++; return { kind, number: next++, text }; }
-    return { kind: "", text: line };
-  });
-}
-
-// One file's `git diff` -> hunks, each with the patch that stages (or unstages) just it.
-export function parseDiff(out) {
-  const lines = out.replace(/\n$/, "").split("\n"), first = lines.findIndex(l => l.startsWith("@@"));
-  if (first < 0) return [];
-  const header = lines.slice(0, first), hunks = [];
-  for (const l of lines.slice(first)) { if (l.startsWith("@@")) hunks.push([l]); else hunks.at(-1).push(l); }
-  return hunks.map(h => ({ rows: hunkRows(h), patch: [...header, ...h].join("\n") + "\n" }));
-}
-
-// `git for-each-ref refs/heads refs/remotes`: local branches, then remote ones nobody has locally yet (origin/HEAD skipped).
-function parseBranches(out) {
-  const local = [], remote = new Set();
-  for (const ref of out.split("\n")) {
-    const l = /^refs\/heads\/(.+)$/.exec(ref), r = /^refs\/remotes\/[^/]+\/(.+)$/.exec(ref);
-    if (l) local.push(l[1]);
-    else if (r && r[1] !== "HEAD") remote.add(r[1]);
-  }
-  const have = new Set(local);
-  return [
-    ...local.sort().map(name => ({ name, remote: false })),
-    ...[...remote].filter(n => !have.has(n)).sort().map(name => ({ name, remote: true })),
-  ];
-}
-
-const plural = (n, one, many) =>`${n} ${n === 1 ? one : many}`;
-const pending = f => f.y !== ".";
-const approved = f => f.x !== "." && !f.fresh;
-
-// Same Material icon as the Files panel (its table, read once: mods can't import each other).
-let ICONS = null;
-readTextFile(`${appHome()}/mods/my-files/icons.js`).then(t => { ICONS = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); }).catch(() => {});
-function fileIcon(path) {
-  if (!ICONS) return "mods/my-files/file.svg";
-  const n = path.split("/").pop().toLowerCase();
-  let icon = ICONS.fileNames[n];
-  for (let i = n.indexOf("."); !icon && i !== -1; i = n.indexOf(".", i + 1)) icon = ICONS.fileExtensions[n.slice(i + 1)];
-  return `mods/my-files/material/${icon ?? ICONS.file}.svg`;
-}
+export { parseDiff };
 
 export default class Git extends View {
   init(_props, cx) {
@@ -128,6 +40,7 @@ export default class Git extends View {
         const changed = JSON.stringify(s) !== JSON.stringify(this.status);
         this.status = s;
         if (!this.summaryMode && (changed || this.reload)) { this.reload = false; await this.loadDiff(); }
+        if (!this.summaryMode && s) this.loadPr(cx, false);
       } catch (e) { this.note = String(e); }
       finally { this.loading = false; cx.notify(); }
     });
@@ -139,7 +52,62 @@ export default class Git extends View {
       if (!cwd) return;
       try { await exec("env", [...NETWORK, "git", "fetch", "--quiet", "--no-tags"], { cwd, on, timeout: 30000 }); } catch {}
       this.refresh(cx);
+      if (!this.summaryMode) this.loadPr(cx, true);
     });
+  }
+
+  // The branch's pull request (GitHub CLI) and whether this folder is a linked worktree.
+  // Read when the branch changes or on demand, not on every refresh: it asks GitHub.
+  loadPr(cx, force) {
+    const s = this.status;
+    const key = s ? `${s.on}|${s.root}|${s.branch}` : null;
+    if (!s || !s.branch || (!force && (key === this.prKey || this.prLoading))) return;
+    if (key !== this.prKey) this.pr = undefined;
+    this.prKey = key; this.prLoading = true;
+    cx.spawn(async cx => {
+      try {
+        const [dir, common] = await Promise.all([["--absolute-git-dir"], ["--path-format=absolute", "--git-common-dir"]]
+          .map(flags => exec("git", ["rev-parse", ...flags], { cwd: s.root, on: s.on })));
+        this.linked = dir.code === 0 && common.code === 0 && dir.stdout.trim() !== common.stdout.trim();
+        const r = await exec("gh", ["pr", "view", s.branch, "--json", "number,url,state,isDraft"], { cwd: s.root, on: s.on, timeout: 30000 });
+        this.pr = r.code === 0 ? JSON.parse(r.stdout) : (/no pull requests found/i.test(r.stderr) ? "none" : null);
+      } catch { this.pr = null; }
+      this.prLoading = false;
+      cx.notify();
+    });
+  }
+
+  // Push if needed, then `gh pr create --fill` (title and body from the commits).
+  openPr(cx) {
+    this.act(cx, "Abrir PR", async s => {
+      if (!s.upstream || s.ahead) { const p = await this.push(s); if (p.code !== 0) return p; }
+      const r = await exec("gh", ["pr", "create", "--fill"], { cwd: s.root, on: s.on, timeout: 60000 });
+      this.prKey = null;
+      return r;
+    });
+  }
+
+  // Merged: close this folder's space, remove the checkout and delete the branch (the worktree dialog does it, with its safety checks).
+  cleanup() {
+    const space = spaces().find(sp => sp.active);
+    if (!space) return;
+    closeOverlay(props().overlay);
+    openOverlay({ mod: "my-worktree", kind: "dialog", width: 460, height: 260,
+      props: { space: space.id, action: "remove", deleteBranch: true, merged: this.pr?.state === "MERGED" } });
+  }
+
+  prButtons(t, s) {
+    const pr = this.pr, main = ["main", "master"].includes(s.branch);
+    if (!s.branch || main || pr === undefined) return [];
+    if (pr && pr !== "none") {
+      const state = pr.state === "MERGED" ? "mergeado" : pr.state === "CLOSED" ? "fechado" : pr.isDraft ? "rascunho" : "aberto";
+      return [
+        this.button(t, "pr-open", `PR #${pr.number} · ${state}`, () => { if (!s.on) exec("open", [pr.url]); }, { tip: pr.url }),
+        ...(pr.state === "MERGED" && this.linked ? [this.button(t, "pr-clean", "Limpar worktree", () => this.cleanup(), { primary: true, tip: "Fecha o space, apaga a pasta do worktree e a branch" })] : []),
+      ];
+    }
+    if (pr === "none") return [this.button(t, "pr-new", "Abrir PR", cx => this.openPr(cx), { enabled: !this.busy, tip: "git push (se preciso) e gh pr create --fill" })];
+    return [];
   }
 
   // The selected file's hunks: unstaged ones to approve, or staged ones to undo.
@@ -178,6 +146,7 @@ export default class Git extends View {
       this.busy = null;
       this.reload = true;
       this.refresh(cx);
+      if (!this.summaryMode) this.loadPr(cx, true);
       cx.notify();
     });
     cx.notify();
@@ -407,6 +376,7 @@ export default class Git extends View {
         .children(this.syncText(s, t).map(x => div().text_size(12).text_color(x.color).child(x.text)))
         .child(div().flex_1())
         .when(Boolean(this.busy), el => el.child(div().text_size(12).text_color(t.dim).child(`${this.busy}…`)))
+        .children(this.prButtons(t, s))
         .child(this.button(t, "fetch", "Atualizar", cx => this.fetch(cx), { tip: "git fetch" }))
         .child(this.button(t, "pull", s.behind ? `Pull ↓${s.behind}` : "Pull", cx => this.act(cx, "Pull", s => exec("env", [...NETWORK, "git", "pull", "--ff-only"], { cwd: s.root, on: s.on, timeout: 120000 })), { enabled: Boolean(s.upstream) && !this.busy, tip: "git pull --ff-only" }))
         .child(this.button(t, "push", s.ahead ? `Push ↑${s.ahead}` : "Push", cx => this.act(cx, "Push", s => this.push(s)), { enabled: !this.busy, tip: s.upstream ? "git push" : "git push -u origin HEAD" })))

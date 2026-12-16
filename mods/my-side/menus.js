@@ -182,7 +182,7 @@ export class SidebarMenu {
     } });
     const worktree = (label, action) => ({ label, icon: "git-branch", action: () => {
       closeOverlay(props().overlay);
-      openOverlay({ mod: "worktree", kind: "dialog",
+      openOverlay({ mod: "my-worktree", kind: "dialog",
         ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
         props: { space: id, action } });
     } });

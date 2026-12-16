@@ -2,100 +2,13 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { openOverlay, agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions, home, readTextFile, watchFolder, exec, appHome, nextCommand } from "herdr";
 
+import { urgency, sections, groupedBySpace, labelsFor, age, appIcon, ctxChip, jumpToAttention, mark, helperChoices, saveHelperChoices } from "./agent-util.js";
+import { readTrees, clashes } from "./trees.js";
+
+export { groupedBySpace };
+
 // Claude Code's in-process subagents (Agent tool), written by ~/.claude/hooks/herdr-subagents.py per terminal.
 const SUBS = `${home()}/.local/state/herdr-subagents`;
-
-const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
-const urgency = status => rank[status] ?? 0;
-const sections = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
-export const groupedBySpace = () => shared("agents.sort") === "grouped";
-
-// Keep the same title rules as the shipped Agents list.
-const clean = s => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
-
-function labelsFor(list) {
-  const leads = new Map();
-  for (const pane of panes()) {
-    if (!pane.terminal) continue;
-    const lead = leads.get(pane.tab);
-    if (!lead || (!lead.program?.agent && (pane.program?.agent || (!lead.focused && pane.focused)))) leads.set(pane.tab, pane);
-  }
-  const tabs = new Map(spaces().flatMap(s => s.tabs).map(tab => [tab.id, tab]));
-  const counts = new Map();
-  for (const a of list) counts.set(a.tab, (counts.get(a.tab) ?? 0) + 1);
-  const labels = new Map();
-  const seen = new Map();
-  for (const a of list) {
-    const tab = tabs.get(a.tab);
-    const many = counts.get(a.tab) > 1;
-    const lead = many ? a : leads.get(a.tab);
-    const program = lead?.program?.name;
-    const live = clean(lead?.title);
-    const path = /^[~/]|^[A-Za-z]:\\/.test((lead?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-    const telling = live && live !== (lead?.terminal ?? lead?.address) && live !== program && !path && !live.includes("@") && live.toLowerCase() !== lead?.program?.key;
-    const label = tab ? ((tab.name === program || !tab.named || many) && telling ? live : tab.name) : a.title || a.program?.name || "";
-    const detail = /^\d+$/.test(label) ? null : label;
-    const key = JSON.stringify([a.space_name, detail]);
-    seen.set(key, (seen.get(key) ?? 0) + 1);
-    labels.set(a.address, { label, detail, key });
-  }
-  for (const entry of labels.values()) {
-    if (entry.detail === null && seen.get(entry.key) > 1) entry.detail = entry.label;
-  }
-  return labels;
-}
-
-function age(ms) {
-  const minutes = Math.floor(ms / 60000);
-  if (minutes < 1) return "<1m";
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-}
-
-function appIcon(program, size, t) {
-  if (!program?.icon) return null;
-  return program.tint
-    ? svg(program.icon).size(size).flex_none().text_color(t.foreground)
-    : image(program.icon).size(size).flex_none();
-}
-
-// Context used, as in the tab bar's chips: dim until it gets full.
-function ctxChip(t, x) {
-  if (x == null) return null;
-  return div().flex_none().text_size(11).text_color(x >= 0.9 ? t.blocked : x >= 0.7 ? t.done : t.dim)
-    .tooltip("Contexto usado").child(`${Math.round(x * 100)}%`);
-}
-
-// Cmd+J: the agent that needs you (newest first), else one that finished; never the one in front of you.
-function jumpToAttention() {
-  const list = agents().filter(a => !a.focused);
-  for (const status of ["blocked", "done"]) {
-    const a = list.filter(a => a.status === status).sort((x, y) => (y.since ?? 0) - (x.since ?? 0))[0];
-    if (a) return run("pane.focus", { pane: a.pane });
-  }
-}
-
-function mark(t, status, compact = false) {
-  if (status === "blocked") return h_flex().h(18).px(compact ? 4 : 6).flex_none().items_center().justify_center().rounded(5)
-    .bg(t.blocked + "26").text_color(t.blocked).text_size(10.5).font_semibold().child(compact ? "!" : "Needs you");
-  const slot = h_flex().w(14).flex_none().items_center().justify_center();
-  if (status === "working") return slot.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900));
-  const dot = div().size(7).rounded_full();
-  if (status === "idle") return slot.child(dot.border(1.5).border_color(t.idle ?? t.dim));
-  return status === "done" ? slot.child(dot.bg(t.done)) : slot;
-}
-
-// Agent address -> helpers folded (true) or shown (false), as the person last chose. Read fresh
-// each time: several copies of this mod share the store, and none may write over another's click.
-function helperChoices() {
-  try {
-    const value = JSON.parse(localStorage.getItem("helpers.folded") ?? "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  } catch { return {}; }
-}
-const saveHelperChoices = choices => localStorage.setItem("helpers.folded", JSON.stringify(choices));
-
 export class AgentList {
   constructor(cx, persist) {
     this.persist = persist;
@@ -125,6 +38,15 @@ export class AgentList {
         await new Promise(r => cx.timer.after(10000, () => r()));
       }
     });
+    // Where each agent's folder lives in git (root, changed files), to warn when two agents work in the same tree.
+    this.trees = {};
+    if (persist) cx.spawn(async cx => {
+      for (;;) {
+        await this.loadTrees();
+        cx.notify();
+        await new Promise(r => cx.timer.after(8000, () => r()));
+      }
+    });
     if (persist) cx.spawn(async () => { for (;;) if (await nextCommand() === "attention") jumpToAttention(); });
     if (persist) cx.timer.every(30000, cx => { if (window()?.visible && agents().length) cx.notify(); });
   }
@@ -142,6 +64,8 @@ export class AgentList {
     }
     this.subs = next;
   }
+
+  async loadTrees() { this.trees = (await readTrees()) ?? this.trees; }
 
   restorePins(all) {
     const stored = localStorage.getItem("agents.pendingPins");
@@ -246,6 +170,8 @@ export class AgentList {
     const pic = appIcon(a.program, 15, t);
     const full = byPriority || a.pinned;
     const title = full ? a.space_name || label : detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label);
+    const branch = this.paneInfo?.get(a.pane)?.branch;
+    const clash = this.clash?.get(a.address);
     const helperStatus = members.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
     return h_flex().id(`agent-${a.address}`).h(30).px(8).gap(7).rounded(7).flex_none().items_center()
       .when(a.focused, el => el.bg(t.selected))
@@ -262,6 +188,10 @@ export class AgentList {
       .child(h_flex().flex_1().min_w(0).items_center().gap(5)
         .child(div().min_w(0).max_w(full && detail ? 112 : 200).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
         .when(full && Boolean(detail), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${detail}`))))
+      .when(Boolean(branch), el => el.child(h_flex().flex_none().max_w(84).gap(3).items_center().text_size(10.5).text_color(t.dim)
+        .tooltip(`Branch: ${branch}`)
+        .child(svg("mods/workspace-chrome/branch.svg").size(10).flex_none()).child(div().min_w(0).truncate().child(branch))))
+      .when(Boolean(clash), el => el.child(div().flex_none().text_size(12).text_color(t.done).tooltip(clash).child("\u26A0")))
       .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
       .when(members.length > 0, el => el.child(h_flex().id(`helper-fold-${a.address}`).gap(2).flex_none().items_center()
         .text_size(11.5).text_color(folded ? t[helperStatus] ?? t.dim : t.dim)
@@ -311,6 +241,8 @@ export class AgentList {
       }
       return { ...agent, pinned: request.pinned };
     });
+    this.paneInfo = new Map(panes().map(p => [p.pane, p]));
+    this.clash = clashes(this.trees, list);
     const listed = new Map(list.map(a => [a.address, a.status]));
     const families = new Map();
     for (const k of all) {
