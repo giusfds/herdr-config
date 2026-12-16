@@ -5,7 +5,7 @@
 
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, spaces, machines, panes, run, openOverlay, exec, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
+import { agents, spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
 import { openTerminal, place, spaceLocations, base, repoName, both, coreMachines } from "./space-util.js";
 import { PALETTE, DEFAULT_COLOR, markFill, colorFill, letterMark, lettersOn, glyph, tone, EMOJI } from "./space-marks.js";
 
