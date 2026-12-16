@@ -229,20 +229,8 @@ export class AgentList {
       .child(div().ml(6).child(mark(t, status, byPriority)));
   }
 
-  rows(t, rail) {
-    const all = terminals();
-    if (this.persist) this.restorePins(all);
-    const list = agents().map(agent => {
-      const request = this.pendingPins.get(agent.address);
-      if (!request?.visible) return agent;
-      if (request.accepted && agent.pinned === request.pinned) {
-        this.pendingPins.delete(agent.address);
-        return agent;
-      }
-      return { ...agent, pinned: request.pinned };
-    });
-    this.paneInfo = new Map(panes().map(p => [p.pane, p]));
-    this.clash = clashes(this.trees, list);
+  // For each agent: its helper terminals (parent/child) and Claude's in-process subagents, as tree rows.
+  helperMap(list, all) {
     const listed = new Map(list.map(a => [a.address, a.status]));
     const families = new Map();
     for (const k of all) {
@@ -269,6 +257,24 @@ export class AgentList {
       if (all.length) all.filter(k => k.lines.length === 1).at(-1).lines = ["└"];
       return [a.address, all];
     }));
+    return { listed, helpers };
+  }
+
+  rows(t, rail) {
+    const all = terminals();
+    if (this.persist) this.restorePins(all);
+    const list = agents().map(agent => {
+      const request = this.pendingPins.get(agent.address);
+      if (!request?.visible) return agent;
+      if (request.accepted && agent.pinned === request.pinned) {
+        this.pendingPins.delete(agent.address);
+        return agent;
+      }
+      return { ...agent, pinned: request.pinned };
+    });
+    this.paneInfo = new Map(panes().map(p => [p.pane, p]));
+    this.clash = clashes(this.trees, list);
+    const { listed, helpers } = this.helperMap(list, all);
     const nested = new Set([...helpers.values()].flatMap(ks => ks.map(k => k.terminal.address)));
     const status = a => [a.status, ...helpers.get(a.address).map(k => k.status === "done" ? "idle" : k.status)]
       .reduce((top, next) => urgency(next) > urgency(top) ? next : top, null);
