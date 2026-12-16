@@ -82,7 +82,7 @@ export async function findAgents(on) {
 }
 
 export function icon(name, size) {
-  return svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
+  return svg(name.includes("/") ? name : `mods/workspace-chrome/${name}.svg`).size(size).flex_none();
 }
 
 export class SidebarMenu {
@@ -96,6 +96,7 @@ export class SidebarMenu {
       this.launcher(cx);
       return;
     }
+    if (options.menu === "branch") return;
     if (options.menu !== "space") {
       this.scroll = ScrollHandle.new();
       cx.spawn(async cx => {
@@ -195,6 +196,28 @@ export class SidebarMenu {
     ];
   }
 
+  // Right-click on a branch (or on a repo row): new session, new branch, hide the branch's view.
+  branchItems() {
+    const { space, branch } = this.options;
+    const close = () => closeOverlay(props().overlay);
+    const dialog = extra => () => { close(); openOverlay({ mod: "my-branch-menu", kind: "dialog", width: 480, height: 460, props: { space, ...extra } }); };
+    const hidden = (shared("tree.hidden") ?? []).filter(k => k.startsWith(`${space}|`));
+    return [
+      ...(branch ? [{ label: "Nova sessão nesta branch", icon: "mods/my-side/icons/bot.svg", action: dialog({ branch }) }] : []),
+      { label: "Nova sessão em outra branch…", icon: "mods/my-side/icons/git-branch.svg", action: dialog({}) },
+      ...(branch ? [{ label: `Nova branch a partir de ${branch.length > 18 ? branch.slice(0, 17) + "…" : branch}`, icon: "mods/my-side/icons/git-fork.svg", action: dialog({ newBranch: true, from: branch }) }] : []),
+      { label: branch ? "Nova branch a partir da principal…" : "Nova branch…", icon: "mods/my-side/icons/git-branch-plus.svg", action: dialog({ newBranch: true }) },
+      ...(branch ? [{ label: "Fechar visualização da branch", icon: "mods/my-side/icons/eye-off.svg", separated: true, action: () => {
+        close();
+        setShared("tree.hidden", [...new Set([...(shared("tree.hidden") ?? []), `${space}|${branch}`])]);
+      } }] : []),
+      ...(hidden.length ? [{ label: `Mostrar branches ocultas (${hidden.length})`, icon: "mods/my-side/icons/eye.svg", separated: !branch, action: () => {
+        close();
+        setShared("tree.hidden", (shared("tree.hidden") ?? []).filter(k => !k.startsWith(`${space}|`)));
+      } }] : []),
+    ];
+  }
+
   chooseColor(token) {
     const id = this.options.space;
     if (spaces().some(s => s.id === id)) setShared("space.colors", { ...(shared("space.colors") ?? {}), [id]: token });
@@ -202,7 +225,7 @@ export class SidebarMenu {
   }
 
   render(t) {
-    const menu = this.options.menu === "space" ? this.spaceItems() : this.options.menu === "launch" ? this.launchItems() : this.machines();
+    const menu = this.options.menu === "space" ? this.spaceItems() : this.options.menu === "branch" ? this.branchItems() : this.options.menu === "launch" ? this.launchItems() : this.machines();
     const selected = shared("space.colors")?.[this.options.space] ?? DEFAULT_COLOR;
     return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .when(Boolean(this.scroll) && menu.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll))
