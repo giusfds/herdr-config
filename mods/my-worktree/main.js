@@ -252,7 +252,9 @@ export default class Worktree extends View {
     const p = props();
     // Leave spaces unnamed so they follow the checkout folder and nest under the repo.
     const task = this.task.trim();
-    run("space.new", { folder: path, machine: this.on ?? "", tab: p.tab, argv: p.argv, ...(task ? { task } : {}) });
+    // With an agent and a space: a tab in the repo's own space (the sidebar tree nests it under its branch).
+    if (p.argv && this.space()) run("tab.new", { space: this.space().id, folder: path, argv: p.argv, ...(task ? { task } : {}) });
+    else run("space.new", { folder: path, machine: this.on ?? "", tab: p.tab, argv: p.argv, ...(task ? { task } : {}) });
     return "";
   }
 
